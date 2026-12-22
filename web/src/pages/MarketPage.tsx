@@ -40,7 +40,7 @@ function Light({ market, scanDay }: { market: MarketState; scanDay: string }) {
           {nbsp(
             market.ok
               ? `Le S&P 500 est au-dessus de sa moyenne de ${RULE.marketDays} jours : le bot peut remplir toutes ses places.`
-              : `Le S&P 500 est sous sa moyenne de ${RULE.marketDays} jours : le bot n'utilise que la moitié de ses places et garde le reste en liquidités.`,
+              : `Le S&P 500 est sous sa moyenne de ${RULE.marketDays} jours : le bot n'utilise qu'environ la moitié de ses places et garde le reste en liquidités.`,
           )}
         </p>
       </div>
