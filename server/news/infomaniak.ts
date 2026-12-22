@@ -6,8 +6,9 @@ import type { FetchFn } from './feeds.ts';
 const API = 'https://api.infomaniak.com';
 
 /**
- * Choisi après un essai de 5 modèles sur les mêmes news (22.12.2026) : trois fois les mêmes notes sur trois essais.
- * Mistral Small 4, quatre fois moins cher, changeait d'avis et ne voyait pas la loi américaine qui touchait ASML ce jour-là.
+ * Choisi après un essai de 5 modèles sur les mêmes news (22.12.2026) : AMD, ASML et Alphabet négatifs à chacun des 4 essais,
+ * pour des raisons présentes dans les news. Les cas limites peuvent changer d'un essai à l'autre (Johnson & Johnson, Swisscom : 1 fois sur 4).
+ * Mistral Small 4, quatre fois moins cher, manquait la loi américaine qui touchait ASML ce jour-là.
  */
 export const DEFAULT_MODEL = 'Qwen/Qwen3.5-397B-A17B-FP8';
 
