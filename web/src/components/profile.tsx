@@ -35,12 +35,10 @@ export function ProfileView({ profile, capital }: { profile: ProfileResult; capi
   return (
     <div className="grid grid-cols-1 gap-x-14 gap-y-10 lg:grid-cols-2">
       <div>
-        <div className="flex items-end justify-between gap-6">
-          <div>
-            <p className="text-hero font-semibold leading-none tracking-[-0.04em]">{name}</p>
-            <p className="mt-3 max-w-xs text-body leading-relaxed text-ink-2">{tagline}</p>
-          </div>
-          <LevelBars level={profile.level} className="mb-1 h-20 w-24 shrink-0" />
+        <div className="grid grid-cols-[1fr_auto] items-end gap-x-6 gap-y-3">
+          <p className="col-span-2 text-hero font-semibold leading-none tracking-[-0.04em] sm:col-span-1">{name}</p>
+          <p className="max-w-xs text-body leading-relaxed text-ink-2">{tagline}</p>
+          <LevelBars level={profile.level} className="mb-1 h-12 w-16 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:h-20 sm:w-24" />
         </div>
         <Section title="Ce qui a décidé" className="mt-10">
           <ul>
@@ -57,7 +55,7 @@ export function ProfileView({ profile, capital }: { profile: ProfileResult; capi
               </li>
             ))}
           </ul>
-          <p className="border-t border-line pt-3 text-note leading-relaxed text-ink-3">{'Le plus prudent des trois niveaux l’emporte toujours.'}</p>
+          <p className="border-t border-line pt-3 text-note leading-relaxed text-ink-3">{"Le plus prudent des trois niveaux l'emporte toujours."}</p>
         </Section>
       </div>
       <Section title="Ce que ça règle dans le bot">
