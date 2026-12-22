@@ -1,8 +1,9 @@
 -- À exécuter une fois dans l'éditeur SQL de Supabase, après avoir déployé la fonction « api ».
 -- Remplacez <PROJECT_REF> par l'identifiant de votre projet (visible dans l'URL du tableau de bord Supabase).
 
--- 1. Le secret du planificateur, tiré au hasard :
+-- 1. Secrets (choisissez vos propres valeurs) :
 insert into app_settings (key, value) values
+  ('admin_password', 'choisissez-un-mot-de-passe'),
   ('cron_secret', encode(gen_random_bytes(24), 'hex'))
 on conflict (key) do nothing;
 

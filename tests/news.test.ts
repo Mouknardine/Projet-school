@@ -260,7 +260,7 @@ describe("news : l'API", () => {
   it('affiche les analyses et les exporte pour Excel', async () => {
     const { repo, id } = await repoWithBot();
     await runEveningAnalysis(repo, LLM, READ, EVENING, fakeWeb().fetchFn);
-    const api = createApi({ repo, cronSecret: async () => 'cron', llm: LLM });
+    const api = createApi({ repo, adminPassword: async () => 'secret', cronSecret: async () => 'cron', llm: LLM });
     const news = (await (await api.request('/news')).json()) as any;
     assert.equal(news.enabled, true);
     assert.equal(news.analyses[0].notes[0].rating, 'negative');
@@ -272,10 +272,10 @@ describe("news : l'API", () => {
 
   it('protège le lancement et reste désactivée sans clé', async () => {
     const { repo } = await repoWithBot();
-    const api = createApi({ repo, cronSecret: async () => 'cron' });
+    const api = createApi({ repo, adminPassword: async () => 'secret', cronSecret: async () => 'cron' });
     assert.equal((await api.request('/cron/news', { method: 'POST' })).status, 403);
     assert.deepEqual(await (await api.request('/cron/news', { method: 'POST', headers: { 'x-cron-secret': 'cron' } })).json(), { result: 'disabled' });
-    assert.equal((await api.request('/news/test', { method: 'POST' })).status, 403);
+    assert.equal((await api.request('/news/test', { method: 'POST' })).status, 401);
     assert.equal(((await (await api.request('/news')).json()) as any).enabled, false);
   });
 });

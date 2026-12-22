@@ -368,3 +368,7 @@ export interface StockDetail {
   scan: (ScanRow & { day: string }) | null;
   note: (NewsNote & { day: string }) | null;
 }
+
+export interface AppConfig {
+  authRequired: boolean;
+}

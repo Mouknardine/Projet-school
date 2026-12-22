@@ -1,7 +1,7 @@
 import { BookOpen, ChartCandlestick, ChevronsUpDown, List, UserRound, Wallet } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { AccountsSheet } from './components/accounts.tsx';
+import { AccountsSheet, PasswordGate } from './components/accounts.tsx';
 import { StockSheet } from './components/StockSheet.tsx';
 import { cx } from './components/ui.tsx';
 import { AccountProvider, useAccount } from './lib/account.tsx';
@@ -113,6 +113,7 @@ export function App() {
           <Route path="/formulaire" element={<FormPage />} />
           <Route path="*" element={<Shell />} />
         </Routes>
+        <PasswordGate />
       </AccountProvider>
     </BrowserRouter>
   );

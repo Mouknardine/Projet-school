@@ -28,7 +28,7 @@ async function openRepo(): Promise<Repo> {
 const repo = await openRepo();
 const llm = llmConfig();
 const app = new Hono();
-app.route('/api', createApi({ repo, llm }));
+app.route('/api', createApi({ repo, adminPassword: async () => config.adminPassword || null, llm }));
 app.all('/api/*', (c) => c.json({ error: 'Route inconnue' }, 404));
 
 // En production, le serveur sert aussi le dashboard (généré par `npm run build`).

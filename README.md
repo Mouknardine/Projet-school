@@ -181,7 +181,7 @@ En ligne, elles sont dans la base Postgres de Supabase.
 | GET | `/api/bots/:id/equity?range=` · `/equity.csv` | la valeur du compte (`1d`, `1w`, `1m`, `all`) |
 | GET | `/api/bots/:id/logs` · `/logs.csv` | les décisions du bot |
 | GET | `/api/news?limit=` · `/api/news.csv` | les analyses des news : articles lus, notes et raisons |
-| POST | `/api/news/test` | essai à blanc de l'analyse, rien n'est enregistré ; payant, donc réservé au planificateur (`x-cron-secret`) |
+| POST | `/api/news/test` | essai à blanc de l'analyse, rien n'est enregistré ; `{"symbols", "model"}` en option |
 | POST | `/api/cron/tick` | un passage de tous les bots (chaque minute, par le planificateur en ligne) |
 | POST | `/api/cron/news` | l'analyse des news du soir (appelée plusieurs fois, faite une seule fois par jour) |
 
@@ -193,6 +193,7 @@ Copiez `.env.example` en `.env` pour changer :
 |---|---|---|
 | `PORT` | `3001` | port du serveur |
 | `TICK_SECONDS` | `60` | fréquence d'analyse (minimum 15 s) |
+| `ADMIN_PASSWORD` | *(vide)* | si défini, demandé pour créer, modifier ou supprimer un bot ; la consultation reste publique |
 | `DB_PATH` | `data/tradebot.db` | emplacement de la base SQLite |
 | `DATABASE_URL` | *(vide)* | si défini, utilise une base Postgres au lieu de SQLite |
 | `INFOMANIAK_API_TOKEN` | *(vide)* | clé d'accès à l'IA d'Infomaniak ; sans elle, l'analyse des news est désactivée |
@@ -220,7 +221,7 @@ flowchart LR
 2. Dans l'éditeur SQL, exécuter les fichiers de `supabase/migrations/`, dans l'ordre (tables et extensions).
 3. Déployer la fonction (avec la [CLI Supabase](https://supabase.com/docs/guides/cli)) :
    `npx supabase functions deploy api --project-ref <PROJECT_REF> --no-verify-jwt`
-4. Exécuter `supabase/setup-cron.sql` en remplaçant `<PROJECT_REF>`.
+4. Exécuter `supabase/setup-cron.sql` en remplaçant `<PROJECT_REF>` et en choisissant le mot de passe administrateur.
 5. Pour l'analyse des news : activer *AI Services* chez [Infomaniak](https://www.infomaniak.com/fr/hebergement/ai-services) (une carte de
    crédit est demandée), créer un token API limité à ce produit (son ancien nom, « AI Tools », apparaît encore par endroits), et
    l'ajouter dans les secrets des Edge Functions de Supabase sous le nom `INFOMANIAK_API_TOKEN`.
@@ -231,10 +232,11 @@ flowchart LR
 Sur [vercel.com/new](https://vercel.com/new), importer ce dépôt GitHub et cliquer sur **Deploy** : les réglages sont déjà dans
 `vercel.json` (commande `npm run build:vercel`, dossier `dist/web`). Chaque nouveau commit sur GitHub redéploie automatiquement.
 
-### Accès
+### Mot de passe administrateur
 
-Le site n'a pas de mot de passe : toute personne qui a l'adresse peut ouvrir, régler, mettre en pause ou supprimer un compte, et vendre à
-la main. L'argent est fictif, et il y a 20 comptes au maximum. Seul l'appel payant à l'IA est réservé au planificateur.
+Ouvrir, mettre en pause ou supprimer un compte, ou vendre à la main, demande le mot de passe administrateur (la consultation est publique).
+Il est stocké dans la table `app_settings` de Supabase ; pour le changer, dans l'éditeur SQL :
+`update app_settings set value = 'nouveau-mot-de-passe' where key = 'admin_password';`
 
 > Projets gratuits Supabase : un projet sans aucune activité pendant une semaine peut être mis en pause. Le planificateur et les
 > visites du dashboard génèrent de l'activité ; si le projet est quand même suspendu, il suffit de cliquer sur « Restore » dans
@@ -247,7 +249,7 @@ processus allumé en permanence, avec un disque persistant (ou une base Postgres
 
 ```bash
 docker build -t tradebot .
-docker run -d -p 3001:3001 -v tradebot-data:/data tradebot
+docker run -d -p 3001:3001 -v tradebot-data:/data -e ADMIN_PASSWORD=choisissez-un-mot-de-passe tradebot
 ```
 
 ## Tests

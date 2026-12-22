@@ -1,12 +1,12 @@
-// Les comptes : en changer, le mettre en pause, le renommer, le supprimer.
+// Les comptes : en changer, le mettre en pause, le renommer, le supprimer. Et le mot de passe.
 
 import { Check, ChevronLeft } from 'lucide-react';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { PROFILES, profileOf } from '../../../shared/profile.ts';
 import type { BotListItem } from '../../../shared/types.ts';
 import { useAccount } from '../lib/account.tsx';
-import { api } from '../lib/api.ts';
+import { api, onPasswordNeeded } from '../lib/api.ts';
 import { nbsp, num } from '../lib/format.ts';
 import { Button, cx, ErrorNote, Percent, Sheet, useAction } from './ui.tsx';
 
@@ -177,6 +177,39 @@ export function AccountsSheet({ onClose }: { onClose: () => void }) {
           </div>
         </>
       )}
+    </Sheet>
+  );
+}
+
+/** Demande le mot de passe quand le serveur l'exige, puis relance l'action qui attendait. */
+export function PasswordGate() {
+  const [asking, setAsking] = useState<{ wrong: boolean; answer: (password: string | null) => void } | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    onPasswordNeeded((wrong) => new Promise((answer) => setAsking({ wrong, answer })));
+  }, []);
+  if (!asking) return null;
+  const finish = (value: string | null) => {
+    setAsking(null);
+    asking.answer(value);
+  };
+  return (
+    <Sheet title="Mot de passe" onClose={() => finish(null)}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (input.current?.value) finish(input.current.value);
+        }}
+        className="space-y-5 pt-2"
+      >
+        <Field label="Mot de passe administrateur" hint="Il protège les ordres et les réglages. Cet appareil s'en souviendra.">
+          <input ref={input} type="password" name="password" autoComplete="current-password" data-focus className={INPUT} />
+        </Field>
+        {asking.wrong && <ErrorNote>Ce mot de passe n'est pas le bon.</ErrorNote>}
+        <Button type="submit" kind="primary" className="w-full">
+          Continuer
+        </Button>
+      </form>
     </Sheet>
   );
 }

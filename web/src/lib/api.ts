@@ -1,7 +1,10 @@
 // Client de l'API du serveur.
 
 import type { Answers } from '../../../shared/profile.ts';
-import type { BotDetail, BotListItem, BotStatus, ChartRange, EquityPoint, LogEntry, MarketOverview, NewsOverview, StockDetail, Trade } from '../../../shared/types.ts';
+import { storage } from './storage.ts';
+import type { AppConfig, BotDetail, BotListItem, BotStatus, ChartRange, EquityPoint, LogEntry, MarketOverview, NewsOverview, StockDetail, Trade } from '../../../shared/types.ts';
+
+const PASSWORD_KEY = 'tradebot.adminPassword';
 
 /**
  * Adresse du serveur. Vide en local (le serveur de développement relaie /api),
@@ -11,23 +14,43 @@ const API = `${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api`;
 
 export class ApiError extends Error {}
 
+let password = storage.get(PASSWORD_KEY);
+
+/** Demande le mot de passe à l'écran. Remplacée par la vraie fenêtre au démarrage (PasswordSheet). */
+let askPassword: (wrong: boolean) => Promise<string | null> = async () => null;
+export function onPasswordNeeded(ask: typeof askPassword) {
+  askPassword = ask;
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  let res: Response;
-  try {
+  for (let attempt = 0; ; attempt++) {
     // Les lectures partent sans en-tête particulier : le navigateur n'a alors pas besoin d'une vérification CORS préalable.
-    res = await fetch(API + path, body === undefined ? { method } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  } catch {
-    throw new ApiError('Pas de connexion au serveur');
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (password && method !== 'GET') headers['x-admin-password'] = password;
+    let res: Response;
+    try {
+      res = await fetch(API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    } catch {
+      throw new ApiError('Pas de connexion au serveur');
+    }
+    if (res.status === 204) return undefined as T;
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) return data as T;
+    if (res.status === 401 && data.authRequired && attempt < 5) {
+      password = await askPassword(!!password);
+      storage.set(PASSWORD_KEY, password);
+      if (password) continue;
+      throw new ApiError('Mot de passe nécessaire pour cette action');
+    }
+    throw new ApiError(data.error ?? `Le serveur a répondu avec l'erreur ${res.status}`);
   }
-  if (res.status === 204) return undefined as T;
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? `Le serveur a répondu avec l'erreur ${res.status}`);
-  return data as T;
 }
 
 export type EquityRange = '1d' | '1w' | '1m' | 'all';
 
 export const api = {
+  config: () => request<AppConfig>('GET', '/config'),
   bots: () => request<BotListItem[]>('GET', '/bots'),
   bot: (id: number) => request<BotDetail>('GET', `/bots/${id}`),
   createBot: (input: { name: string; initialCapital: number; answers: Answers }) => request<BotDetail>('POST', '/bots', input),
