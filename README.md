@@ -85,7 +85,7 @@ La règle s'appelle « Force du moment ». Elle est dans `server/trading/rule.ts
 2. **Les achats.** Le lendemain, dès que la bourse de l'action ouvre, il remplit ses places libres avec les premières du classement que le
    profil accepte : 2 à 8 places de même taille, 2 actions au plus par secteur, et 5 jours d'attente avant de racheter une action vendue. Une note
    « négative » de l'IA bloque l'achat, et la suivante du classement prend la place.
-3. **Le marché.** Quand le S&P 500 est sous sa moyenne de 100 jours, le bot n'utilise que la moitié de ses places. Le reste est gardé en
+3. **Le marché.** Quand le S&P 500 est sous sa moyenne de 100 jours, le bot n'utilise qu'environ la moitié de ses places. Le reste est gardé en
    liquidités.
 4. **Les ventes.** Une action qui perd 8 % est vendue tout de suite. Les autres sont vendues après 10 jours de bourse.
 5. **La protection.** Si le compte perd plus que la limite du profil, le bot vend tout et se met en pause.

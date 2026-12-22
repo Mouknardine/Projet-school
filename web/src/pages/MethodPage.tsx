@@ -27,7 +27,7 @@ const STEPS = [
   },
   {
     title: "À l'ouverture, il achète",
-    text: `Il remplit ses places libres avec les meilleures du classement que votre profil accepte : 2 à 8 places selon le profil, un huitième du compte par place, ${RULE.perSector} actions au plus par secteur. Quand le S&P 500 est sous sa moyenne de ${RULE.marketDays} jours, il n'utilise que la moitié des places.`,
+    text: `Il remplit ses places libres avec les meilleures du classement que votre profil accepte : 2 à 8 places selon le profil, un huitième du compte par place, ${RULE.perSector} actions au plus par secteur. Quand le S&P 500 est sous sa moyenne de ${RULE.marketDays} jours, il n'utilise qu'environ la moitié des places.`,
   },
   {
     title: 'Il revend vite',
