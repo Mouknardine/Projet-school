@@ -350,7 +350,7 @@ export async function tickBot(repo: Repo, botId: number, given: Partial<EngineDe
     const watched = [...new Set([...held, ...pending().map((p) => p.symbol), ...(trading ? [MARKET_INDEX] : bot.symbols)])];
     let quotes = new Map<string, LiveQuote>();
     try {
-      quotes = await deps.fetchQuotes([...watched, ...fxSymbols(bot.currency)]);
+      quotes = await deps.fetchQuotes([...watched, ...fxSymbols(bot.currency)], '1mo');
     } catch (err) {
       errors.push(err instanceof Error ? err.message : String(err));
     }

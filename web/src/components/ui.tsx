@@ -1,302 +1,220 @@
-// Petits composants d'interface réutilisables.
+// Les petites pièces communes à toutes les pages.
 
-import { ArrowDownRight, ArrowUpRight, CircleHelp, Minus, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { stockOf } from '../../../shared/universe.ts';
+import { pct, tone } from '../lib/format.ts';
 
-export function cx(...classes: (string | false | null | undefined)[]): string {
-  return classes.filter(Boolean).join(' ');
-}
+export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ');
 
-export function Card({ id, title, subtitle, actions, children, className, bodyClassName }: {
-  id?: string;
-  title?: ReactNode;
-  subtitle?: ReactNode;
-  actions?: ReactNode;
-  children: ReactNode;
-  className?: string;
-  bodyClassName?: string;
-}) {
+// ---------------------------------------------------------------------------
+// Structure
+// ---------------------------------------------------------------------------
+
+export function Section({ title, aside, children, className }: { title: string; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section id={id} className={cx('min-w-0 scroll-mt-20 rounded-2xl border border-line bg-surface', className)}>
-      {(title || actions) && (
-        <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 pt-5 pb-3">
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold tracking-tight text-ink">{title}</h2>
-            {subtitle && <p className="mt-0.5 text-[13px] leading-snug text-ink-3">{subtitle}</p>}
-          </div>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-        </header>
-      )}
-      <div className={cx('px-5 pb-5', !(title || actions) && 'pt-5', bodyClassName)}>{children}</div>
+    <section className={className}>
+      <div className="mb-1 flex min-h-8 items-center justify-between gap-4">
+        <h2 className="text-title font-semibold tracking-tight">{title}</h2>
+        {aside && <div className="text-sm text-ink-3">{aside}</div>}
+      </div>
+      {children}
     </section>
   );
 }
 
-type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
+export function PageTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="mb-6 flex items-end justify-between gap-4">
+      <h1 className="text-heading font-semibold leading-tight tracking-[-0.02em]">{children}</h1>
+      {aside}
+    </div>
+  );
+}
 
-export function Button({ variant = 'secondary', className, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
-  const styles: Record<Variant, string> = {
-    primary: 'bg-accent text-white hover:bg-[#4a94ea] font-semibold shadow-[0_1px_0_rgba(255,255,255,0.18)_inset]',
-    secondary: 'bg-raised text-ink hover:bg-line border border-line',
-    danger: 'text-down hover:bg-down/10 border border-line',
-    ghost: 'text-ink-2 hover:bg-raised hover:text-ink',
-  };
+/** Une phrase à la place d'une liste vide. */
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="border-t border-line py-6 text-body leading-relaxed text-ink-3">{children}</p>;
+}
+
+export function ErrorNote({ children }: { children: ReactNode }) {
+  return (
+    <p role="alert" className="rounded-xl bg-down/10 px-4 py-3 text-sm text-down">
+      {children}
+    </p>
+  );
+}
+
+export function Skeleton({ rows = 5, className }: { rows?: number; className?: string }) {
+  return (
+    <div className={className} aria-busy="true" aria-label="Chargement">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-3 border-t border-line py-3.5">
+          <div className="skeleton size-10 rounded-[11px]" />
+          <div className="flex-1 space-y-2">
+            <div className="skeleton h-3.5 w-32 rounded" />
+            <div className="skeleton h-3 w-20 rounded" />
+          </div>
+          <div className="skeleton h-4 w-16 rounded" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+
+const BUTTONS = {
+  primary: 'bg-ink text-page hover:bg-white',
+  quiet: 'bg-raised text-ink hover:bg-line-strong',
+  danger: 'bg-down/12 text-down hover:bg-down/20',
+};
+
+export function Button({ kind = 'quiet', className, busy, disabled, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: keyof typeof BUTTONS; busy?: boolean }) {
   return (
     <button
+      type="button"
+      {...props}
+      disabled={disabled || busy}
       className={cx(
-        'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors',
-        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50',
-        '[&_svg]:size-4 [&_svg]:shrink-0',
-        styles[variant],
+        'inline-flex h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 text-body font-medium transition-[background-color,transform,opacity] duration-150 active:scale-[0.98] disabled:opacity-50',
+        BUTTONS[kind],
         className,
       )}
-      {...props}
     />
   );
 }
 
-type Tone = 'up' | 'down' | 'warn' | 'accent' | 'neutral' | 'violet';
-
-const TONES: Record<Tone, string> = {
-  up: 'bg-up/12 text-up',
-  down: 'bg-down/12 text-down',
-  warn: 'bg-warn/12 text-warn',
-  accent: 'bg-accent/15 text-accent-text',
-  violet: 'bg-s7/15 text-[#b3abf2]',
-  neutral: 'bg-raised text-ink-2',
-};
-
-export function Badge({ tone = 'neutral', children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
+/** Un petit groupe de choix : périodes d'un graphique, filtres, onglets d'une page. */
+export function Choices<T extends string>({ value, options, onChange, label, className }: { value: T; options: { id: T; label: string }[]; onChange: (id: T) => void; label: string; className?: string }) {
   return (
-    <span className={cx('inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-medium [&_svg]:size-3', TONES[tone], className)}>
-      {children}
-    </span>
-  );
-}
-
-/** Pastille de variation : flèche + valeur, verte si positive, rouge si négative (jamais la couleur seule). */
-export function Delta({ value, suffix = ' %', digits = 2, className, size = 'sm' }: {
-  value: number | null | undefined;
-  suffix?: string;
-  digits?: number;
-  className?: string;
-  size?: 'sm' | 'md';
-}) {
-  if (value === null || value === undefined || !Number.isFinite(value)) return <span className="text-ink-3">–</span>;
-  const flat = Math.abs(value) < 0.005;
-  const Icon = flat ? Minus : value > 0 ? ArrowUpRight : ArrowDownRight;
-  const tone = flat ? 'neutral' : value > 0 ? 'up' : 'down';
-  const formatted = new Intl.NumberFormat('de-CH', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Math.abs(value));
-  return (
-    <span
-      className={cx(
-        'num inline-flex items-center gap-0.5 whitespace-nowrap rounded-md font-semibold',
-        size === 'sm' ? 'px-1.5 py-0.5 text-xs [&_svg]:size-3.5' : 'px-2 py-1 text-sm [&_svg]:size-4',
-        TONES[tone],
-        className,
-      )}
-    >
-      <Icon aria-hidden />
-      <span className="sr-only">{flat ? 'stable' : value > 0 ? 'hausse de' : 'baisse de'}</span>
-      {formatted}
-      {suffix}
-    </span>
-  );
-}
-
-export function LiveDot({ on, className }: { on: boolean | null; className?: string }) {
-  return (
-    <span className={cx('relative inline-flex size-2 shrink-0', className)} aria-hidden>
-      {on && <span className="absolute inline-flex size-full animate-ping rounded-full bg-up opacity-50 motion-reduce:hidden" />}
-      <span className={cx('relative inline-flex size-2 rounded-full', on ? 'bg-up' : 'bg-ink-3')} />
-    </span>
-  );
-}
-
-/**
- * Petit bouton « ? » qui déplie une explication sous le libellé.
- * Un clic (ou un toucher sur mobile) suffit : pas besoin de survoler, contrairement à une infobulle.
- */
-export function HelpToggle({ label, open, onToggle }: { label: string; open: boolean; onToggle: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={open}
-      aria-label={`${open ? 'Masquer' : 'Afficher'} l'explication : ${label}`}
-      className={cx(
-        '-m-1.5 rounded-full p-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-accent [&_svg]:size-3.5',
-        open ? 'text-accent-text' : 'text-ink-3 hover:text-ink-2',
-      )}
-    >
-      <CircleHelp aria-hidden />
-    </button>
-  );
-}
-
-/** Tuile de chiffre clé : libellé, valeur, détail, et explication facultative dépliable. */
-export function StatTile({ label, icon, value, sub, valueClassName, help }: {
-  label: string;
-  icon?: ReactNode;
-  value: ReactNode;
-  sub?: ReactNode;
-  valueClassName?: string;
-  /** Explication en langage simple, affichée en touchant le « ? ». */
-  help?: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="min-w-0 rounded-2xl border border-line bg-surface px-4 py-4">
-      <div className="flex items-center gap-1.5 text-xs font-medium text-ink-3 [&>svg]:size-3.5">
-        {icon}
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        {help && <HelpToggle label={label} open={open} onToggle={() => setOpen(!open)} />}
-      </div>
-      <div className={cx('big-num mt-1.5 truncate text-2xl font-semibold text-ink', valueClassName)}>{value}</div>
-      {sub && <div className="mt-1 line-clamp-2 text-xs leading-snug text-ink-3">{sub}</div>}
-      {help && open && <p className="mt-2 rounded-lg bg-accent/10 px-2.5 py-2 text-xs leading-relaxed text-ink-2">{help}</p>}
-    </div>
-  );
-}
-
-/**
- * Fenêtre de détail : panneau qui glisse depuis le bas sur mobile, boîte centrée sur ordinateur.
- * Se ferme avec le bouton « Fermer », la touche Échap ou en touchant le fond.
- */
-export function Sheet({ open, onClose, title, children, resetKey }: {
-  open: boolean;
-  onClose: () => void;
-  title: ReactNode;
-  children: ReactNode;
-  /** Quand cette valeur change (nouveau contenu), la fenêtre revient en haut. */
-  resetKey?: unknown;
-}) {
-  const titleId = useId();
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    bodyRef.current?.scrollTo({ top: 0 });
-  }, [resetKey]);
-  // Gardé dans une référence : le tableau de bord se rafraîchit souvent, et l'effet ci-dessous
-  // ne doit pas se relancer (ni redonner le focus au bouton) à chaque rafraîchissement.
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    if (!open) return;
-    const previous = document.activeElement as HTMLElement | null;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = overflow;
-      previous?.focus();
-    };
-  }, [open]);
-
-  if (!open) return null;
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-      <div className="animate-fade-in absolute inset-0 bg-black/70" onClick={onClose} aria-hidden />
-      <div className="animate-sheet relative flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-line-strong bg-surface shadow-2xl sm:max-w-xl sm:rounded-3xl">
-        <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden />
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-3">
-          <h2 id={titleId} className="min-w-0 truncate text-base font-semibold text-ink">
-            {title}
-          </h2>
-          <button
-            ref={closeRef}
-            type="button"
-            onClick={onClose}
-            className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-raised px-3 text-sm font-medium text-ink-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent [&_svg]:size-4"
-          >
-            <X aria-hidden /> Fermer
-          </button>
-        </header>
-        <div ref={bodyRef} className="overflow-y-auto overscroll-contain px-5 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-          {children}
-        </div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
-export function Spinner({ label = 'Chargement…' }: { label?: string }) {
-  return (
-    <div className="flex items-center gap-2 py-6 text-sm text-ink-3">
-      <span className="size-4 animate-spin rounded-full border-2 border-line-strong border-t-accent" />
-      {label}
-    </div>
-  );
-}
-
-export function ErrorBox({ children }: { children: ReactNode }) {
-  return <div className="rounded-xl border border-down/30 bg-down/10 px-4 py-3 text-sm text-[#ffb3bd]">{children}</div>;
-}
-
-export function InfoBox({ children }: { children: ReactNode }) {
-  return <div className="rounded-xl border border-accent/30 bg-accent/10 px-4 py-3 text-sm leading-relaxed text-ink-2">{children}</div>;
-}
-
-export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
-  return (
-    <label className="block">
-      <span className="mb-1.5 block text-sm font-medium text-ink">{label}</span>
-      {children}
-      {hint && <span className="mt-1.5 block text-xs text-ink-3">{hint}</span>}
-    </label>
-  );
-}
-
-export const inputClass =
-  'w-full rounded-lg border border-line bg-page px-3 py-2 text-sm text-ink placeholder-ink-3 outline-none transition-colors focus:border-accent focus:ring-1 focus:ring-accent';
-
-/** Sélecteur segmenté (onglets compacts, périodes, symboles). */
-export function Segmented<T extends string>({ value, onChange, items, size = 'sm' }: {
-  value: T;
-  onChange: (v: T) => void;
-  items: { id: T; label: ReactNode }[];
-  size?: 'sm' | 'md';
-}) {
-  return (
-    <div className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line bg-page p-0.5" role="tablist">
-      {items.map((it) => (
+    <div role="group" aria-label={label} className={cx('scroll-x -mx-1 flex gap-1 px-1', className)}>
+      {options.map((o) => (
         <button
-          key={it.id}
+          key={o.id}
           type="button"
-          role="tab"
-          aria-selected={value === it.id}
-          onClick={() => onChange(it.id)}
+          aria-pressed={o.id === value}
+          onClick={() => onChange(o.id)}
           className={cx(
-            'rounded-md font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent',
-            size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-sm',
-            value === it.id ? 'bg-raised text-ink shadow-sm ring-1 ring-line-strong' : 'text-ink-3 hover:text-ink-2',
+            'h-9 shrink-0 rounded-full px-3.5 text-sm font-medium transition-colors duration-150 pointer-coarse:h-10',
+            o.id === value ? 'bg-raised text-ink' : 'text-ink-3 hover:text-ink',
           )}
         >
-          {it.label}
+          {o.label}
         </button>
       ))}
     </div>
   );
 }
 
-/** Ancien nom conservé pour les pages qui l'utilisent. */
-export const Tabs = Segmented;
+/** Lance une action du serveur et garde son état : en cours, puis l'erreur éventuelle. */
+export function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, run };
+}
 
-export function EmptyState({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) {
+// ---------------------------------------------------------------------------
+// Fenêtre
+// ---------------------------------------------------------------------------
+
+export function Sheet({ title: heading, onClose, children, footer }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    // Le titre reçoit le focus : il est annoncé, et aucun bouton n'est entouré à l'ouverture.
+    (dialog.querySelector<HTMLElement>('[data-focus]') ?? title.current!).focus();
+    // La page derrière ne défile plus, et ne bouge pas quand sa barre de défilement disparaît.
+    const { style } = document.body;
+    const { overflow, paddingRight } = style;
+    style.paddingRight = `${window.innerWidth - document.documentElement.clientWidth}px`;
+    style.overflow = 'hidden';
+    return () => {
+      Object.assign(style, { overflow, paddingRight });
+      dialog.close();
+    };
+  }, []);
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-8 text-center">
-      {icon && <div className="mb-3 rounded-xl bg-raised p-3 text-ink-3 [&_svg]:size-5">{icon}</div>}
-      <p className="text-sm font-semibold text-ink">{title}</p>
-      {children && <p className="mt-1 max-w-sm text-sm text-ink-3">{children}</p>}
-    </div>
+    <dialog
+      ref={ref}
+      aria-labelledby={id}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => e.target === ref.current && onClose()}
+      className="sheet fixed inset-x-0 bottom-0 top-auto m-0 h-auto max-h-[92dvh]! w-full flex-col rounded-t-3xl bg-surface p-0 open:flex sm:inset-y-0 sm:left-auto sm:right-0 sm:h-dvh sm:max-h-none! sm:w-[480px] sm:rounded-none sm:border-l sm:border-line"
+    >
+      <header className="flex shrink-0 items-center justify-between gap-4 px-5 pt-5 pb-3 sm:pt-[max(1.25rem,env(safe-area-inset-top))]">
+        <h2 ref={title} tabIndex={-1} id={id} className="min-w-0 text-lg font-semibold tracking-tight">
+          {heading}
+        </h2>
+        <button type="button" onClick={onClose} aria-label="Fermer" className="-mr-1 grid size-11 shrink-0 place-items-center rounded-full bg-raised text-ink-2 transition-colors hover:text-ink">
+          <X className="size-5" aria-hidden />
+        </button>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">{children}</div>
+      {footer && <footer className="shrink-0 border-t border-line px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">{footer}</footer>}
+    </dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Actions de bourse
+// ---------------------------------------------------------------------------
+
+/** Le logo de l'entreprise, ou ses initiales s'il n'existe pas. */
+export function StockLogo({ symbol, name, size = 40 }: { symbol: string; name?: string; size?: number }) {
+  const [missing, setMissing] = useState(false);
+  const label = name ?? stockOf(symbol)?.name ?? symbol;
+  return (
+    <span
+      className="relative grid shrink-0 place-items-center overflow-hidden rounded-[28%] bg-raised text-ink-2 after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-white/10 after:ring-inset"
+      style={{ width: size, height: size, fontSize: size * 0.34 }}
+    >
+      {missing ? (
+        <span aria-hidden className="font-semibold">
+          {label.slice(0, 2)}
+        </span>
+      ) : (
+        <img src={`/logos/${symbol}.webp`} alt="" width={size} height={size} loading="lazy" decoding="async" onError={() => setMissing(true)} />
+      )}
+    </span>
+  );
+}
+
+export function Percent({ value, digits = 1, className }: { value: number | null | undefined; digits?: number; className?: string }) {
+  if (value === null || value === undefined) return <span className={cx('text-ink-3', className)}>–</span>;
+  return <span className={cx('num', tone(value, digits), className)}>{pct(value, digits)}</span>;
+}
+
+/** Une donnée avec son nom, dans une grille séparée par des traits fins. */
+export function Facts({ items, className }: { items: { label: string; value: ReactNode; hint?: string }[]; className?: string }) {
+  return (
+    <dl className={cx('grid grid-cols-2 gap-x-6', className)}>
+      {items.map((i) => (
+        <div key={i.label} className="border-t border-line py-3">
+          <dt className="text-note text-ink-3">{i.label}</dt>
+          <dd className="num mt-0.5 text-title font-medium tracking-tight">{i.value}</dd>
+          {i.hint && <dd className="mt-0.5 text-note leading-snug text-ink-3">{i.hint}</dd>}
+        </div>
+      ))}
+    </dl>
   );
 }

@@ -1,235 +1,139 @@
 @import 'tailwindcss';
 
-/*
- * Thème sombre de l'application (inspiré de Kraken Pro / Fey).
- * Couleurs vérifiées : contraste du texte ≥ 4.5:1 sur les surfaces, palette des séries validée
- * pour les daltonismes (script de validation du guide dataviz).
- */
+/* Geist, servie par le site lui-même (latin et latin étendu suffisent pour le français). */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+}
+
+/* Un seul thème, sombre. Le vert et le rouge ne servent qu'aux gains et aux pertes. */
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 
-  --color-page: #090a0c;
-  --color-surface: #111317;
-  --color-raised: #1a1d23;
-  --color-line: #252932;
-  --color-line-strong: #363b46;
+  /* Tailles de texte de l'application, de la barre du bas au grand chiffre de l'accueil. */
+  --text-tiny: 11px;
+  --text-note: 13px;
+  --text-body: 15px;
+  --text-title: 17px;
+  --text-heading: 28px;
+  --text-price: 34px;
+  --text-hero: 52px;
+  --text-hero-lg: 64px;
 
-  --color-ink: #f4f5f7;
-  --color-ink-2: #cdd0d8;
-  --color-ink-3: #9096a3;
+  --color-page: #0a0a0b;
+  --color-surface: #131315;
+  --color-raised: #1d1d20;
+  --color-line: #222225;
+  --color-line-strong: #38383d;
 
-  --color-accent: #3987e5;
-  --color-accent-text: #6aa8f0;
-  --color-up: #2ebd85;
-  --color-down: #f6465d;
-  --color-warn: #fab219;
+  --color-ink: #f5f5f6;
+  --color-ink-2: #b4b4ba;
+  --color-ink-3: #8a8a91;
 
-  /* Séries (ordre fixe, jamais recyclé) */
-  --color-s1: #3987e5;
-  --color-s2: #d95926;
-  --color-s3: #199e70;
-  --color-s4: #c98500;
-  --color-s5: #d55181;
-  --color-s6: #008300;
-  --color-s7: #9085e9;
-  --color-s8: #e66767;
+  --color-up: #34c88f;
+  --color-down: #ff6070;
+  --color-warn: #f0b43c;
+  /* Le S&P 500, à côté du bot dans les graphiques. */
+  --color-index: #66666e;
+
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 html {
   color-scheme: dark;
-  font-size: 16px;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
-  @apply bg-page text-ink antialiased;
+  @apply bg-page font-sans text-ink antialiased;
+  overscroll-behavior-y: none;
 }
 
-/* Chiffres alignés dans les colonnes de tableaux uniquement. */
+/* Chiffres de même largeur : les colonnes restent alignées et ne bougent pas quand un cours change. */
 .num {
   font-variant-numeric: tabular-nums;
 }
 
-/* Gros chiffre d'un compte (valeur, résultat) : serré, net, aligné. */
-.big-num {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.03em;
-  font-feature-settings: 'tnum' 1, 'cv11' 1;
+button,
+a,
+input {
+  touch-action: manipulation;
 }
 
-/* Lueur douce derrière un compte : verte s'il gagne, rouge s'il perd. */
-.glow-up {
-  background-image: radial-gradient(90% 70% at 100% 0%, rgb(46 189 133 / 0.14), transparent 70%);
-}
-.glow-down {
-  background-image: radial-gradient(90% 70% at 100% 0%, rgb(246 70 93 / 0.14), transparent 70%);
-}
-.glow-flat {
-  background-image: radial-gradient(90% 70% at 100% 0%, rgb(144 150 163 / 0.1), transparent 70%);
+:focus-visible:not([tabindex='-1']) {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
 }
 
-::selection {
-  background: rgb(57 135 229 / 0.35);
+/* Le titre d'une fenêtre reçoit le focus pour être lu à voix haute, sans contour visible. */
+[tabindex='-1']:focus {
+  outline: none;
 }
 
-* {
-  scrollbar-width: thin;
-  scrollbar-color: #34343a transparent;
+.scroll-x {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.scroll-x::-webkit-scrollbar {
+  display: none;
 }
 
-input[type='number']::-webkit-inner-spin-button {
-  opacity: 0.4;
+/* Fenêtre : monte depuis le bas sur téléphone, arrive de la droite sur ordinateur. */
+dialog.sheet {
+  max-width: none;
+  max-height: none;
+  color: inherit;
 }
-
-@keyframes fade-up {
+dialog.sheet::backdrop {
+  background: rgb(0 0 0 / 0.6);
+  animation: fade 0.2s ease-out;
+}
+dialog.sheet[open] {
+  animation: sheet-up 0.28s var(--ease-out-soft);
+}
+@media (min-width: 640px) {
+  dialog.sheet[open] {
+    animation-name: sheet-side;
+  }
+}
+@keyframes fade {
   from {
     opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
   }
 }
-
-.animate-fade-up {
-  animation: fade-up 0.35s ease-out both;
-}
-
-/* Fenêtre de détail : glisse depuis le bas sur mobile, apparaît en fondu sur ordinateur. */
 @keyframes sheet-up {
   from {
-    transform: translateY(24px);
+    transform: translateY(40px);
     opacity: 0;
   }
-  to {
-    transform: none;
-    opacity: 1;
-  }
 }
-
-@keyframes fade-in {
+@keyframes sheet-side {
   from {
+    transform: translateX(32px);
     opacity: 0;
   }
-  to {
-    opacity: 1;
-  }
 }
 
-.animate-sheet {
-  animation: sheet-up 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+.skeleton {
+  background: var(--color-surface);
+  animation: breathe 1.6s ease-in-out infinite;
 }
-
-.animate-fade-in {
-  animation: fade-in 0.2s ease-out both;
-}
-
-/* Espace pour la barre d'onglets du bas (mobile), encoche de l'iPhone comprise. */
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom);
-}
-
-/* Espace sous la barre d'état de l'iPhone quand l'app est ajoutée à l'écran d'accueil. */
-.pt-safe {
-  padding-top: env(safe-area-inset-top);
-}
-
-/* Une courbe qui se dessine de gauche à droite (le chemin doit avoir pathLength="1"). */
-@keyframes draw-line {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-.draw-line {
-  stroke-dasharray: 1;
-  animation: draw-line 1.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-/* Le dernier point d'une courbe « respire » : la valeur est en direct. */
-@keyframes pulse-dot {
-  0%,
-  100% {
-    opacity: 1;
-  }
+@keyframes breathe {
   50% {
-    opacity: 0.55;
+    opacity: 0.45;
   }
-}
-
-.pulse-dot {
-  animation: pulse-dot 2s ease-in-out infinite;
-}
-
-@keyframes pulse-ring {
-  0% {
-    transform: scale(0.6);
-    opacity: 0.7;
-  }
-  100% {
-    transform: scale(1.6);
-    opacity: 0;
-  }
-}
-
-.pulse-ring {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: pulse-ring 2.4s ease-out infinite;
-}
-
-/* Chronologie : la ligne se trace vers le bas, les étapes apparaissent l'une après l'autre. */
-@keyframes grow-down {
-  from {
-    transform: scaleY(0);
-  }
-  to {
-    transform: scaleY(1);
-  }
-}
-
-.tl-line {
-  transform-origin: top;
-  animation: grow-down 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-.tl-item {
-  animation: fade-up 0.4s ease-out both;
-}
-
-/* Barres qui se remplissent (répartition, rapport gain / risque). */
-@keyframes grow-right {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-.grow-right {
-  transform-origin: left;
-  animation: grow-right 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-/* Rayures des placements pas encore achetés. */
-.stripes {
-  background-image: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.09) 0 4px, transparent 4px 8px);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-fade-up,
-  .animate-sheet,
-  .animate-fade-in,
-  .draw-line,
-  .pulse-dot,
-  .pulse-ring,
-  .tl-line,
-  .tl-item,
-  .grow-right {
-    animation: none;
+  *,
+  *::before,
+  *::after,
+  dialog.sheet::backdrop {
+    animation: none !important;
+    transition: none !important;
   }
 }

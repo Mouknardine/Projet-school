@@ -1,89 +1,68 @@
-// Mise en forme des nombres, montants et dates (format suisse romand).
+// Mise en forme des nombres et des dates, à la suisse : 12'345.67 et 18.01.2027.
 
-const LOCALE = 'fr-CH';
-/** Nombres au format suisse : 12'345.67 */
-const NUMBER_LOCALE = 'de-CH';
+const formats = new Map<number, Intl.NumberFormat>();
 
-export function fmtNum(n: number | null | undefined, digits = 2): string {
-  if (n === null || n === undefined || !Number.isFinite(n)) return '–';
-  return new Intl.NumberFormat(NUMBER_LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
+export function num(n: number, digits = 2): string {
+  let f = formats.get(digits);
+  if (!f) formats.set(digits, (f = new Intl.NumberFormat('de-CH', { minimumFractionDigits: digits, maximumFractionDigits: digits })));
+  return f.format(n).replace('-', '−');
 }
 
-export function fmtMoney(n: number | null | undefined, currency: string, digits = 2): string {
-  if (n === null || n === undefined || !Number.isFinite(n)) return '–';
-  return `${fmtNum(n, digits)}\u00a0${currency}`;
+/** Cours d'une action : plus de décimales quand elle ne vaut presque rien. */
+export const price = (n: number) => num(n, Math.abs(n) < 5 ? 3 : 2);
+
+const signed = (n: number, text: string) => (n > 0 ? `+${text}` : text);
+
+/** Évite « −0.00 » et « +0.00 » : une variation trop petite pour être vue est nulle. */
+const visible = (n: number, digits: number) => (Math.abs(n) < 0.5 * 10 ** -digits ? 0 : n);
+
+export function pct(n: number, digits = 1): string {
+  const v = visible(n, digits);
+  return `${signed(v, num(v, digits))}\u00a0%`;
 }
 
-export function fmtPrice(n: number | null | undefined): string {
-  if (n === null || n === undefined) return '–';
-  return fmtNum(n, Math.abs(n) < 10 ? 4 : 2);
+export function change(n: number, digits = 2): string {
+  const v = visible(n, digits);
+  return signed(v, num(v, digits));
 }
 
-export function fmtQty(n: number): string {
-  return Number.isInteger(n) ? fmtNum(n, 0) : fmtNum(n, 4);
+/** Vert pour un gain, rouge pour une perte. Le signe est toujours écrit : la couleur n'est jamais seule. */
+export function tone(n: number | null | undefined, digits = 2): string {
+  if (n === null || n === undefined || visible(n, digits) === 0) return 'text-ink-2';
+  return n > 0 ? 'text-up' : 'text-down';
 }
 
-export function fmtPct(n: number | null | undefined, digits = 2, withSign = true): string {
-  if (n === null || n === undefined || !Number.isFinite(n)) return '–';
-  const sign = withSign && n > 0 ? '+' : '';
-  return `${sign}${fmtNum(n, digits)}\u00a0%`;
-}
+const TZ = 'Europe/Zurich';
+const part = (options: Intl.DateTimeFormatOptions) => {
+  const f = new Intl.DateTimeFormat('fr-CH', { timeZone: TZ, ...options });
+  return (t: number) => f.format(t);
+};
+export const time = part({ hour: '2-digit', minute: '2-digit' });
+export const date = part({ day: '2-digit', month: '2-digit', year: 'numeric' });
+export const dayMonth = part({ day: 'numeric', month: 'short' });
+export const dateTime = (t: number) => `${dayMonth(t)}, ${time(t)}`;
 
-export function fmtSignedMoney(n: number | null | undefined, currency: string): string {
-  if (n === null || n === undefined || !Number.isFinite(n)) return '–';
-  return `${n > 0 ? '+' : ''}${fmtMoney(n, currency)}`;
-}
+const isoDay = new Intl.DateTimeFormat('en-CA', { timeZone: TZ });
+export const swissDay = (t: number) => isoDay.format(t);
 
-export function fmtDateTime(t: number): string {
-  return new Date(t).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+/** « 2027-01-18 » → « lundi 18 janvier », « aujourd'hui » ou « demain ». */
+export function dayName(day: string, now = Date.now()): string {
+  if (day === swissDay(now)) return "aujourd'hui";
+  if (day === swissDay(now + 86_400_000)) return 'demain';
+  if (day === swissDay(now - 86_400_000)) return 'hier';
+  return longDay(Date.parse(`${day}T12:00:00Z`));
 }
+const longDay = part({ weekday: 'long', day: 'numeric', month: 'long' });
 
-export function fmtDate(t: number): string {
-  return new Date(t).toLocaleDateString(LOCALE, { day: '2-digit', month: '2-digit', year: 'numeric' });
-}
-
-export function fmtRelative(t: number | null, now = Date.now()): string {
+export function ago(t: number | null, now: number): string {
   if (!t) return 'jamais';
-  const s = Math.round((now - t) / 1000);
-  if (s < 5) return "à l'instant";
-  if (s < 60) return `il y a ${s} s`;
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 90) return "à l'instant";
   const m = Math.round(s / 60);
   if (m < 60) return `il y a ${m} min`;
   const h = Math.round(m / 60);
-  if (h < 48) return `il y a ${h} h`;
-  return `il y a ${Math.round(h / 24)} jours`;
+  return h < 48 ? `il y a ${h} h` : `il y a ${Math.round(h / 24)} jours`;
 }
 
-export function fmtDuration(ms: number): string {
-  const days = Math.floor(ms / 86_400_000);
-  if (days >= 1) return `${days} jour${days > 1 ? 's' : ''}`;
-  const h = Math.floor(ms / 3_600_000);
-  if (h >= 1) return `${h} h`;
-  return `${Math.max(1, Math.floor(ms / 60_000))} min`;
-}
-
-/**
- * Espaces insécables du français : évite qu'un « % », une devise ou un « : » se retrouve seul en début de ligne,
- * et qu'un nombre comme « 10 000 » soit coupé en deux.
- */
-export function nbsp(text: string): string {
-  return text
-    .replace(/(\d) (?=\d{3}(?!\d))/g, '$1\u00a0')
-    .replace(/ (%|CHF|USD|EUR|GBP|:|;|\?|!|»)/g, '\u00a0$1')
-    .replace(/« /g, '«\u00a0');
-}
-
-/** Couleur d'un gain (vert) ou d'une perte (rouge). */
-export function pnlClass(n: number | null | undefined): string {
-  if (n === null || n === undefined || Math.abs(n) < 1e-9) return 'text-slate-300';
-  return n > 0 ? 'text-emerald-400' : 'text-rose-400';
-}
-
-const swissTime = (t: number) => new Date(t).toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' });
-
-/** Horaires d'ouverture d'une bourse, en heure suisse (« de 15:30 à 22:00 »), ou « 24 h/24 » pour les cryptomonnaies. */
-export function fmtSession(session: { start: number; end: number } | null | undefined): string | null {
-  if (!session) return null;
-  if (session.end - session.start >= 23 * 3_600_000) return 'ouverte 24 h/24, 7 jours sur 7';
-  return `ouverte de ${swissTime(session.start)} à ${swissTime(session.end)} (heure suisse), du lundi au vendredi`;
-}
+/** Espaces insécables : un « % » ou un « : » ne se retrouve jamais seul au début d'une ligne. */
+export const nbsp = (text: string) => text.replace(/S&P 500/g, 'S&P\u00a0500').replace(/ (%|CHF|USD|EUR|:|;|\?|!|»)/g, '\u00a0$1').replace(/« /g, '«\u00a0');

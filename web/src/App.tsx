@@ -1,200 +1,125 @@
-import { Activity, BookOpen, Plus } from 'lucide-react';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router';
-import type { AppConfig, StrategyInfo } from '../../shared/types.ts';
-import { cx, Delta, ErrorBox, LiveDot, Spinner } from './components/ui.tsx';
-import { api } from './lib/api.ts';
-import { usePolling } from './lib/usePolling.ts';
-import { BacktestPage } from './pages/BacktestPage.tsx';
-import { BotPage } from './pages/BotPage.tsx';
-import { BotsPage } from './pages/BotsPage.tsx';
-import { InvestPage } from './pages/InvestPage.tsx';
-import { LearnPage } from './pages/LearnPage.tsx';
-import { NewBotPage } from './pages/NewBotPage.tsx';
+import { BookOpen, ChartCandlestick, ChevronsUpDown, List, Wallet } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { AccountsSheet, NewAccountForm, PasswordGate } from './components/accounts.tsx';
+import { StockSheet } from './components/StockSheet.tsx';
+import { cx, PageTitle } from './components/ui.tsx';
+import { AccountProvider, useAccount } from './lib/account.tsx';
+import { JournalPage } from './pages/JournalPage.tsx';
+import { MarketPage } from './pages/MarketPage.tsx';
+import { MethodPage } from './pages/MethodPage.tsx';
+import { PortfolioPage } from './pages/PortfolioPage.tsx';
 
-interface AppData {
-  config: AppConfig;
-  strategies: StrategyInfo[];
-}
-
-const AppDataContext = createContext<AppData | null>(null);
-
-/** Configuration du serveur et liste des stratégies, chargées une seule fois au démarrage. */
-export function useAppData(): AppData {
-  const data = useContext(AppDataContext);
-  if (!data) throw new Error('AppData non chargé');
-  return data;
-}
-
-function Logo() {
-  return <img src="/icon.svg" alt="" className="size-9 shrink-0 rounded-[10px]" width={36} height={36} />;
-}
-
-/** Les menus, avec un libellé court (barre du bas sur mobile) et un libellé complet (barre latérale). */
-const NAV = [
-  { to: '/', short: 'Mes bots', label: 'Mes bots', icon: Activity, end: true },
-  { to: '/investir', short: 'Nouveau bot', label: 'Nouveau bot', icon: Plus, end: true },
-  { to: '/apprendre', short: 'Comprendre', label: 'Comment ça marche', icon: BookOpen, end: false },
+const TABS = [
+  { to: '/', label: 'Portefeuille', icon: Wallet },
+  { to: '/marche', label: 'Marché', icon: ChartCandlestick },
+  { to: '/journal', label: 'Journal', icon: List },
+  { to: '/methode', label: 'Méthode', icon: BookOpen },
 ];
 
-/** Les pages d'un bot font partie de l'onglet « Mes bots ». */
-function isBotsTab(pathname: string) {
-  return pathname === '/' || (pathname.startsWith('/bots/') && pathname !== '/bots/new');
-}
-
-function SidebarBots() {
-  const { data } = usePolling(() => api.bots(), [], 20_000);
+/** L'état du bot en un point : vert s'il travaille, jaune s'il est en pause. */
+function AccountButton({ onClick }: { onClick: () => void }) {
+  const { detail } = useAccount();
+  if (!detail) return null;
+  const { bot } = detail;
   return (
-    <div className="mt-6">
-      <div className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-3">Mes bots</div>
-      <ul className="space-y-0.5">
-        {(data ?? []).map(({ bot, summary }) => (
-          <li key={bot.id}>
-            <NavLink
-              to={`/bots/${bot.id}`}
-              className={({ isActive }) =>
-                cx('flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors', isActive ? 'bg-raised text-ink' : 'text-ink-2 hover:bg-raised/60 hover:text-ink')
-              }
-            >
-              <LiveDot on={bot.status === 'running'} />
-              <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-              <Delta value={summary.pnlPct} className="!bg-transparent !px-0" />
-            </NavLink>
-          </li>
-        ))}
-        {data && data.length === 0 && <li className="px-3 py-2 text-xs text-ink-3">Aucun bot pour l'instant</li>}
-      </ul>
-    </div>
+    <button type="button" onClick={onClick} className="-mr-2 flex h-11 min-w-0 items-center gap-2 rounded-full px-3 text-body font-medium transition-colors hover:bg-surface">
+      <span className={cx('size-2 shrink-0 rounded-full', bot.status === 'running' ? 'bg-up' : 'bg-warn')}>
+        <span className="sr-only">{bot.status === 'running' ? 'Bot en marche' : 'Bot en pause'}</span>
+      </span>
+      <span className="truncate">{bot.name}</span>
+      <ChevronsUpDown className="size-4 shrink-0 text-ink-3" aria-hidden />
+    </button>
   );
 }
 
-function Layout({ children, ready }: { children: ReactNode; ready: boolean }) {
+function Shell() {
+  const { accounts } = useAccount();
   const { pathname } = useLocation();
-  const link = ({ isActive }: { isActive: boolean }) =>
-    cx(
-      'flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors [&_svg]:size-4',
-      isActive ? 'bg-raised text-ink' : 'text-ink-2 hover:bg-raised/60 hover:text-ink',
-    );
-  return (
-    <div className="min-h-screen lg:pl-64">
-      {/* Barre latérale (ordinateur) */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-surface px-3 py-5 lg:flex">
-        <Link to="/" className="flex items-center gap-2.5 px-3">
-          <Logo />
-          <span>
-            <span className="block text-[15px] font-bold leading-tight tracking-tight text-ink">TradeBot</span>
-            <span className="block text-[11px] text-ink-3">Un robot trade pour vous · TIP</span>
-          </span>
-        </Link>
-        <nav className="mt-7 space-y-0.5" aria-label="Menu principal">
-          {NAV.map(({ to, label, icon: Icon, end }) => (
-            <NavLink key={to} to={to} end={end} className={(p) => link({ isActive: to === '/' ? isBotsTab(pathname) : p.isActive })}>
-              <Icon aria-hidden />
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-        {ready && <SidebarBots />}
-        <div className="mt-auto rounded-xl border border-line bg-page/60 p-3 text-xs leading-relaxed text-ink-3">
-          <div className="mb-1 flex items-center gap-1.5 font-semibold text-ink-2">
-            <span className="size-1.5 rounded-full bg-warn" /> Paper trading : argent fictif
-          </div>
-          Les cours de bourse sont réels (Yahoo Finance), mais l'argent est fictif : aucun ordre n'est passé sur un vrai marché.
-        </div>
-      </aside>
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [accountsOpen, setAccountsOpen] = useState(false);
+  const symbol = params.get('action');
 
-      {/* Barre du haut (mobile / tablette) : le nom de l'app et le rappel qu'il s'agit d'une simulation. */}
-      <header className="pt-safe sticky top-0 z-30 border-b border-line bg-page/90 backdrop-blur lg:hidden">
-        <div className="flex items-center gap-2.5 px-4 py-2.5">
-          <Link to="/" className="flex items-center gap-2">
-            <Logo />
-            <span>
-              <span className="block text-[15px] font-bold leading-tight tracking-tight text-ink">TradeBot</span>
-              <span className="block text-[11px] leading-tight text-ink-3">Un robot trade pour vous</span>
-            </span>
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
+  // La fiche d'une action a sa propre adresse : le bouton « retour » du téléphone la ferme.
+  const openStock = useCallback((s: string) => setParams({ action: s }, { state: { opened: true }, preventScrollReset: true }), [setParams]);
+  const { state } = useLocation();
+  const closeStock = () => (state?.opened ? navigate(-1) : setParams({}, { replace: true }));
+
+  const empty = accounts?.length === 0;
+  return (
+    <div className="mx-auto min-h-dvh max-w-[1120px] px-5 sm:px-8">
+      <header className="sticky top-0 z-30 -mx-5 bg-page px-5 pt-[env(safe-area-inset-top)] sm:-mx-8 sm:px-8">
+        <div className="flex h-16 items-center gap-8">
+          <Link to="/" className="flex shrink-0 items-center gap-2.5 rounded-lg text-title font-semibold tracking-tight">
+            <img src="/icon.svg" alt="" width={28} height={28} className="rounded-[8px]" />
+            TradeBot
           </Link>
-          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-warn/30 bg-warn/10 px-2.5 py-1 text-[11px] font-medium text-warn">
-            <span className="size-1.5 rounded-full bg-warn" aria-hidden /> Paper trading
-          </span>
+          <nav aria-label="Menu principal" className="hidden gap-1 md:flex">
+            {TABS.map((t) => (
+              <NavLink key={t.to} to={t.to} end className={({ isActive }) => cx('flex h-10 items-center rounded-full px-3.5 text-body font-medium transition-colors', isActive ? 'text-ink' : 'text-ink-3 hover:text-ink')}>
+                {t.label}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="ml-auto min-w-0">
+            <AccountButton onClick={() => setAccountsOpen(true)} />
+          </div>
         </div>
       </header>
 
-      {/* Barre d'onglets du bas (mobile / tablette) : chaque menu a une icône ET un nom. */}
-      <nav aria-label="Menu principal" className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur lg:hidden">
-        <ul className="mx-auto grid max-w-md grid-cols-3">
-          {NAV.map(({ to, short, icon: Icon, end }) => (
+      <main className="pt-6 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pt-10 md:pb-20">
+        <Routes>
+          <Route
+            path="/"
+            element={
+              empty ? (
+                <div className="max-w-md">
+                  <PageTitle>Ouvrir un compte</PageTitle>
+                  <NewAccountForm onDone={() => {}} />
+                </div>
+              ) : (
+                <PortfolioPage onOpenStock={openStock} onShowOrders={() => navigate('/journal')} />
+              )
+            }
+          />
+          <Route path="/marche" element={<MarketPage onOpenStock={openStock} />} />
+          <Route path="/journal" element={<JournalPage onOpenStock={openStock} />} />
+          <Route path="/methode" element={<MethodPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </main>
+
+      <nav aria-label="Menu principal" className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-page pb-[env(safe-area-inset-bottom)] md:hidden">
+        <ul className="mx-auto grid max-w-md grid-cols-4">
+          {TABS.map(({ to, label, icon: Icon }) => (
             <li key={to}>
-              <NavLink
-                to={to}
-                end={end}
-                className={({ isActive }) => {
-                  const active = to === '/' ? isBotsTab(pathname) : isActive;
-                  return cx(
-                    'flex flex-col items-center gap-1 px-1 pt-2 pb-2 text-[11px] font-medium leading-none transition-colors [&_svg]:size-[22px]',
-                    active ? 'text-accent-text' : 'text-ink-3 hover:text-ink-2',
-                  );
-                }}
-              >
-                {({ isActive }) => {
-                  const active = to === '/' ? isBotsTab(pathname) : isActive;
-                  return (
-                    <>
-                      <span className={cx('flex h-7 w-12 items-center justify-center rounded-full transition-colors', active && 'bg-accent/15')}>
-                        <Icon aria-hidden strokeWidth={active ? 2.4 : 2} />
-                      </span>
-                      <span className="whitespace-nowrap">{short}</span>
-                    </>
-                  );
-                }}
+              <NavLink to={to} end className={({ isActive }) => cx('flex h-[60px] flex-col items-center justify-center gap-1 text-tiny font-medium transition-colors', isActive ? 'text-ink' : 'text-ink-3')}>
+                <Icon className="size-[22px]" strokeWidth={1.8} aria-hidden />
+                {label}
               </NavLink>
             </li>
           ))}
         </ul>
       </nav>
 
-      <main className="mx-auto max-w-[1400px] px-4 pt-5 pb-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
-      <footer className="mx-auto max-w-[1400px] px-4 pb-28 text-xs text-ink-3 sm:px-6 lg:px-8 lg:pb-8">
-        Projet scolaire (TIP) — simulation de trading algorithmique. Données : Yahoo Finance (peuvent être différées). Graphiques en chandeliers :{' '}
-        <a href="https://www.tradingview.com/" className="underline hover:text-ink-2" target="_blank" rel="noreferrer">
-          TradingView Lightweight Charts
-        </a>
-        . Aucun conseil en investissement.
-      </footer>
+      {symbol && <StockSheet key={symbol} symbol={symbol} onClose={closeStock} />}
+      {accountsOpen && <AccountsSheet onClose={() => setAccountsOpen(false)} />}
+      <PasswordGate />
     </div>
   );
 }
 
 export function App() {
-  const [data, setData] = useState<AppData | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    Promise.all([api.config(), api.strategies()])
-      .then(([config, strategies]) => setData({ config, strategies }))
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
-  }, []);
-
   return (
     <BrowserRouter>
-      <Layout ready={!!data}>
-        {error ? (
-          <ErrorBox>Impossible de contacter le serveur du bot : {error}</ErrorBox>
-        ) : !data ? (
-          <Spinner />
-        ) : (
-          <AppDataContext.Provider value={data}>
-            <Routes>
-              <Route path="/" element={<BotsPage />} />
-              <Route path="/investir" element={<InvestPage />} />
-              <Route path="/bots/new" element={<NewBotPage />} />
-              <Route path="/bots/:id" element={<BotPage />} />
-              <Route path="/backtest" element={<BacktestPage />} />
-              <Route path="/apprendre" element={<LearnPage />} />
-              <Route path="*" element={<ErrorBox>Page introuvable.</ErrorBox>} />
-            </Routes>
-          </AppDataContext.Provider>
-        )}
-      </Layout>
+      <AccountProvider>
+        <Shell />
+      </AccountProvider>
     </BrowserRouter>
   );
 }
