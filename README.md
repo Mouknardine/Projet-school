@@ -205,7 +205,7 @@ En ligne, elles sont dans la base Postgres de Supabase.
 | GET | `/api/bots/:id/equity` | évolution de la valeur du portefeuille |
 | GET | `/api/bots/:id/logs` · `/logs.csv` | journal du bot (JSON, ou CSV complet) |
 | GET | `/api/news?limit=` · `/api/news.csv` | analyses des news : articles lus, notes et raisons |
-| POST | `/api/news/test` | essai à blanc de l'analyse des news : `{"symbols": ["NESN.SW"]}`, rien n'est enregistré |
+| POST | `/api/news/test` | essai à blanc de l'analyse des news : `{"symbols": ["NESN.SW"]}`, avec `"model"` en plus pour comparer un autre modèle ; rien n’est enregistré |
 | GET | `/api/bots/:id/chart?symbol=` | bougies + indicateurs + trades d'une action |
 | GET | `/api/bots/:id/selection` | comment un placement du questionnaire a choisi : tout ce que le bot a mesuré au moment du choix |
 | POST | `/api/backtest` | lancer un backtest |

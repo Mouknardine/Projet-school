@@ -31,7 +31,7 @@ import { candidatePool, configFromProfile, pickAssets, type AssetSuggestion, typ
 import { getChart, getQuote, MarketDataError, RANGE_LABELS, RANGES, rangeFor, searchSymbols } from './market/yahoo.ts';
 import { analyseNews, runEveningAnalysis } from './news/analysis.ts';
 import { NEWS_SOURCE } from './news/feeds.ts';
-import { DEFAULT_MODEL, type LlmConfig } from './news/infomaniak.ts';
+import { DEFAULT_MODEL, PRICES, type LlmConfig } from './news/infomaniak.ts';
 import type { Repo } from './repo.ts';
 import { BacktestError, runBacktest } from './trading/backtest.ts';
 import { BROKER_IDS, BROKER_LIST, brokerName, costsSummary, fractionalAllowed, orderCosts } from './trading/costs.ts';
@@ -744,9 +744,14 @@ export function createApi(deps: AppDeps): Hono {
   /** Essai à blanc : lit les vraies news et demande de vraies notes, sans les enregistrer et sans effet sur les bots. */
   api.post('/news/test', requireAdmin, async (c) => {
     if (!deps.llm) throw new HttpError(409, "L'analyse des news n'est pas branchée : il manque la clé d'Infomaniak (INFOMANIAK_API_TOKEN).");
-    const { symbols } = await parseBody(c, z.object({ symbols: z.array(z.string().trim().toUpperCase().regex(/^[A-Z0-9.\-=^]{1,20}$/)).min(1).max(20) }));
+    const { symbols, model } = await parseBody(c, z.object({
+      symbols: z.array(z.string().trim().toUpperCase().regex(/^[A-Z0-9.\-=^]{1,20}$/)).min(1).max(20),
+      // Pour comparer les modèles entre eux : seulement ceux dont on connaît le prix.
+      model: z.string().refine((m) => m in PRICES, 'Modèle inconnu').optional(),
+    }));
+    const llm = model ? { ...deps.llm, model } : deps.llm;
     try {
-      return c.json(await analyseNews([...new Set(symbols)], deps.llm, Date.now()));
+      return c.json({ model: llm.model, ...(await analyseNews([...new Set(symbols)], llm, Date.now())) });
     } catch (err) {
       throw new HttpError(502, err instanceof Error ? err.message : String(err));
     }
