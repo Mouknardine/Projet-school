@@ -1,0 +1,155 @@
+{
+  "madeOn": "2026-12-22",
+  "from": "2018-01-02",
+  "to": "2026-12-22",
+  "stocks": 423,
+  "capital": 10000,
+  "years": [
+    {
+      "year": 2018,
+      "botPct": 5.2,
+      "indexPct": -5.8,
+      "drawdownPct": 18.4,
+      "fees": 782,
+      "orders": 383,
+      "winRatePct": 46
+    },
+    {
+      "year": 2019,
+      "botPct": 8.6,
+      "indexPct": 26.9,
+      "drawdownPct": 15.1,
+      "fees": 881,
+      "orders": 416,
+      "winRatePct": 50
+    },
+    {
+      "year": 2020,
+      "botPct": 111.3,
+      "indexPct": 5.8,
+      "drawdownPct": 26.1,
+      "fees": 846,
+      "orders": 449,
+      "winRatePct": 50
+    },
+    {
+      "year": 2021,
+      "botPct": 2.7,
+      "indexPct": 31.5,
+      "drawdownPct": 22,
+      "fees": 1013,
+      "orders": 489,
+      "winRatePct": 44
+    },
+    {
+      "year": 2022,
+      "botPct": -14.2,
+      "indexPct": -18.6,
+      "drawdownPct": 18.6,
+      "fees": 645,
+      "orders": 314,
+      "winRatePct": 41
+    },
+    {
+      "year": 2023,
+      "botPct": 28.9,
+      "indexPct": 13.5,
+      "drawdownPct": 16.5,
+      "fees": 791,
+      "orders": 424,
+      "winRatePct": 47
+    },
+    {
+      "year": 2024,
+      "botPct": 73.8,
+      "indexPct": 32.1,
+      "drawdownPct": 26.2,
+      "fees": 866,
+      "orders": 488,
+      "winRatePct": 50
+    },
+    {
+      "year": 2025,
+      "botPct": 7.8,
+      "indexPct": 2,
+      "drawdownPct": 19.1,
+      "fees": 866,
+      "orders": 460,
+      "winRatePct": 46
+    },
+    {
+      "year": 2026,
+      "botPct": -12.3,
+      "indexPct": 17.1,
+      "drawdownPct": 33.1,
+      "fees": 729,
+      "orders": 450,
+      "winRatePct": 41
+    }
+  ],
+  "perYearPct": 18.2,
+  "indexPerYearPct": 10.3,
+  "withoutBestPerYearPct": 5.9,
+  "windows": {
+    "count": 453,
+    "gainShare": 60,
+    "beatShare": 54,
+    "worst": -25.4,
+    "low": -10.7,
+    "median": 2.3,
+    "high": 29.3,
+    "best": 350.8
+  },
+  "brokers": [
+    {
+      "id": "ibkr",
+      "name": "Interactive Brokers",
+      "fees": [
+        "Actions US : 0,005 USD par action, minimum 1 USD, maximum 1 % de l’ordre",
+        "Bourse suisse : 0,05 % de l’ordre, minimum 5 CHF ; Paris et Europe : 0,05 %, minimum 3 EUR",
+        "Change : 0,03 % du montant converti (conversion automatique, sans minimum)",
+        "Pas de droit de timbre suisse (courtier étranger)"
+      ],
+      "source": "https://www.interactivebrokers.com/fr/pricing/commissions-stocks.php",
+      "perYearPct": 18.2,
+      "feesPerYear": 846
+    },
+    {
+      "id": "yuh",
+      "name": "Yuh",
+      "fees": [
+        "Courtage : 0,5 % de l’ordre jusqu’à 10 000 CHF (0,35 % jusqu’à 20 000, puis 0,25 %), minimum 1 CHF",
+        "Change : 0,95 % du montant converti",
+        "Droit de timbre suisse : 0,075 % / 0,15 %, à l’achat et à la vente"
+      ],
+      "source": "https://www.yuh.com/fr/tarifs/",
+      "perYearPct": -44.8,
+      "feesPerYear": 6217
+    },
+    {
+      "id": "swissquote",
+      "name": "Swissquote",
+      "fees": [
+        "Courtage par paliers : 3 CHF jusqu’à 500 CHF, 5 CHF jusqu’à 1 000, 10 CHF jusqu’à 2 000, 29 CHF jusqu’à 10 000, 49 CHF jusqu’à 15 000… (Paris : 10 CHF minimum)",
+        "Change : 0,95 % du montant converti",
+        "Droit de timbre suisse : 0,075 % (actions suisses) ou 0,15 % (étrangères), à l’achat et à la vente"
+      ],
+      "source": "https://www.swissquote.com/fr-ch/private/trade/pricing/securities/stocks",
+      "perYearPct": -53.1,
+      "feesPerYear": 7035
+    },
+    {
+      "id": "postfinance",
+      "name": "PostFinance",
+      "fees": [
+        "Courtage bourse suisse : 6 CHF jusqu’à 500 CHF, 12 CHF jusqu’à 1 000, 20 CHF jusqu’à 5 000, 30 CHF jusqu’à 10 000…",
+        "Courtage bourses étrangères (USA, Paris) : 15 jusqu’à 500, 20 jusqu’à 1 000, 30 jusqu’à 5 000, 35 jusqu’à 10 000… (en USD ou EUR)",
+        "Change : environ 1,2 % (estimation, non publiée clairement)",
+        "Droit de timbre suisse : 0,075 % / 0,15 %, à l’achat et à la vente"
+      ],
+      "source": "https://www.postfinance.ch/fr/particuliers/placer/solutions/negoce-en-ligne/e-trading/courtages-et-autres-frais.html",
+      "perYearPct": -97,
+      "feesPerYear": 10581
+    }
+  ]
+}

@@ -9,7 +9,7 @@ import { createApi } from './app.ts';
 import { config, llmConfig } from './config.ts';
 import { runEveningAnalysis } from './news/analysis.ts';
 import type { Repo } from './repo.ts';
-import { tickAllBots } from './trading/engine.ts';
+import { symbolsToRead, tickAllBots } from './trading/engine.ts';
 
 async function openRepo(): Promise<Repo> {
   if (config.databaseUrl) {
@@ -28,7 +28,7 @@ async function openRepo(): Promise<Repo> {
 const repo = await openRepo();
 const llm = llmConfig();
 const app = new Hono();
-app.route('/api', createApi({ repo, tickSeconds: config.tickSeconds, adminPassword: async () => config.adminPassword || null, llm }));
+app.route('/api', createApi({ repo, adminPassword: async () => config.adminPassword || null, llm }));
 app.all('/api/*', (c) => c.json({ error: 'Route inconnue' }, 404));
 
 // En production, le serveur sert aussi le dashboard (généré par `npm run build`).
@@ -38,10 +38,10 @@ if (fs.existsSync('dist/web/index.html')) {
 }
 
 serve({ fetch: app.fetch, port: config.port }, () => {
-  console.log(`TradeBot démarré sur http://localhost:${config.port} (analyse toutes les ${config.tickSeconds} s)`);
+  console.log(`TradeBot démarré sur http://localhost:${config.port} (un passage toutes les ${config.tickSeconds} s)`);
 });
 
-// Planificateur : analyse tous les bots à intervalle régulier.
+// Planificateur : un passage pour tous les bots à intervalle régulier.
 let busy = false;
 async function runAllBots() {
   if (busy) return;
@@ -60,7 +60,7 @@ setInterval(runAllBots, config.tickSeconds * 1000);
 if (llm) {
   setInterval(async () => {
     try {
-      if ((await runEveningAnalysis(repo, llm)) === 'error') console.error("L'analyse des news a échoué : voir /api/news");
+      if ((await runEveningAnalysis(repo, llm, symbolsToRead)) === 'error') console.error("L'analyse des news a échoué : voir /api/news");
     } catch (err) {
       console.error("Erreur de l'analyse des news", err);
     }

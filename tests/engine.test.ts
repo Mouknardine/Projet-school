@@ -1,204 +1,271 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { Bar, Quote } from '../shared/types.ts';
 import { createSqliteRepo } from '../server/db-sqlite.ts';
 import type { Repo } from '../server/repo.ts';
-import { benchmarkValue, checkLossLimit, endProtectionIfDone, processSymbol, tickBot } from '../server/trading/engine.ts';
-import { computeSummary } from '../server/trading/summary.ts';
-import { barsFromCloses } from './helpers.ts';
+import { benchmarkValue, symbolsToRead, tickBot, visiblePlan } from '../server/trading/engine.ts';
+import { MARKET_INDEX, RULE } from '../server/trading/rule.ts';
+import { ensureScan } from '../server/trading/scan.ts';
+import { computeSummary, positionsView } from '../server/trading/summary.ts';
+import type { BotConfig } from '../shared/types.ts';
+import { fakeMarket } from './helpers.ts';
 
-// Base de données en mémoire pour les tests.
-const repo: Repo = createSqliteRepo(':memory:');
-const HOUR = 3_600_000;
+/** Lundi 18 janvier 2027, 16 h en Suisse : New York et l'Europe sont ouvertes. */
+const MONDAY = Date.parse('2027-01-18T15:00:00Z');
+const DAY = 86_400_000;
+const MINUTE = 60_000;
 
-function quote(price: number, now: number, marketOpen = true): Quote {
-  return { symbol: 'TEST', name: 'Test SA', currency: 'CHF', exchange: 'SIX', price, priceTime: now, previousClose: null, marketOpen };
-}
+const RISING = { NVDA: 1, AMD: 0.9, MU: 0.8, AAPL: 0.7, JPM: 0.6, 'NESN.SW': 0.5 };
 
-async function createBot(overrides: Record<string, unknown> = {}) {
+async function openAccount(repo: Repo, over: Partial<BotConfig> = {}, now = MONDAY) {
   const id = await repo.insertBot(
     {
       name: 'Test',
       initialCapital: 10_000,
-      symbols: ['TEST'],
-      strategy: 'sma_cross',
-      params: { fast: 3, slow: 6 },
-      interval: '1h',
-      positionSizePct: 50,
-      stopLossPct: 5,
+      symbols: [],
+      strategy: 'momentum',
+      params: { ...RULE },
+      positionSizePct: 12.5,
+      stopLossPct: 8,
       takeProfitPct: 0,
-      feePct: 0.1,
-      allowFractional: false,
+      feePct: 0,
+      allowFractional: true,
       currency: 'CHF',
-      broker: 'simple',
-      maxLossPct: 0,
-      profile: null,
-      ...overrides,
+      broker: 'ibkr',
+      maxLossPct: 20,
+      ...over,
     },
-    { TEST: 100 },
-    { TEST: 1 },
-    Date.now(),
+    { [MARKET_INDEX]: 125.1 },
+    { [MARKET_INDEX]: 0.8 },
+    now,
   );
-  return (await repo.getBot(id))!;
+  return id;
 }
 
-describe('moteur du bot en direct', () => {
-  it('achète sur un croisement haussier, puis applique le stop-loss', async () => {
-    const bot = await createBot();
-    const state = await repo.getBotState(bot.id);
-    // Baisse puis forte hausse → la moyenne courte croise la longue vers le haut sur la dernière bougie.
-    const closes = [110, 108, 106, 104, 102, 100, 98, 97, 96, 100, 106];
-    const start = Date.now() - (closes.length + 1) * HOUR;
-    const bars: Bar[] = barsFromCloses(closes, start, HOUR);
-    const now = start + (closes.length + 0.5) * HOUR;
+function setup(options: Parameters<typeof fakeMarket>[1] = {}) {
+  const repo = createSqliteRepo(':memory:');
+  const market = fakeMarket(MONDAY, { rising: { ...RISING }, open: true, ...options });
+  const splits: Record<string, { time: number; ratio: number }[]> = {};
+  const tick = async (id: number, now: number) => {
+    market.now = now;
+    await tickBot(repo, id, { fetchQuotes: market.fetchQuotes, fetchSplits: async (s) => splits[s] ?? [], now: () => now });
+  };
+  return { repo, market, splits, tick };
+}
 
-    await processSymbol(repo, bot, state, 'TEST', { quote: quote(106, now), bars, fx: 1 }, { now, trade: true });
-    const trades = await repo.listTrades(bot.id);
-    assert.equal(trades.length, 1);
-    assert.equal(trades[0].side, 'BUY');
-    assert.match(trades[0].reason, /La tendance devient haussière/);
-    // Le dashboard affiche ce que le bot a pensé de cette action.
-    assert.match(state.lastAnalysis.TEST.text, /^Acheté\. La tendance devient haussière/);
-    assert.equal(trades[0].qty, 47); // 5000 / (106 × 1.001) = 47.1
-    const pos = await repo.getPosition(bot.id, 'TEST');
-    assert.ok(pos);
-    assert.ok(Math.abs((await repo.getBot(bot.id))!.cash - (10_000 - pos.costBasis)) < 1e-9);
+const held = async (repo: Repo, id: number) => (await repo.getPositions(id)).map((p) => p.symbol).sort();
 
-    // La même bougie n'est pas analysée deux fois.
-    await processSymbol(repo, bot, state, 'TEST', { quote: quote(106, now + 60_000), bars, fx: 1 }, { now: now + 60_000, trade: true });
-    assert.equal((await repo.listTrades(bot.id)).length, 1);
-
-    // Le cours chute de plus de 5 % → stop-loss.
-    await processSymbol(repo, bot, state, 'TEST', { quote: quote(100, now + 120_000), bars, fx: 1 }, { now: now + 120_000, trade: true });
-    const after = await repo.listTrades(bot.id);
-    assert.equal(after.length, 2);
-    assert.equal(after[0].side, 'SELL');
-    assert.equal(after[0].trigger, 'stop_loss');
-    assert.match(state.lastAnalysis.TEST.text, /^Vendu automatiquement\. Protection contre les pertes/);
-    assert.ok((after[0].pnl as number) < 0);
-    assert.equal(await repo.getPosition(bot.id, 'TEST'), undefined);
-
-    const s = await computeSummary(repo, (await repo.getBot(bot.id))!);
-    assert.equal(s.closedTrades, 1);
-    assert.equal(s.winRate, 0);
-    assert.ok(Math.abs(s.equity - (10_000 + (after[0].pnl as number))) < 1e-6);
+describe('le bot en direct', () => {
+  it('achète les actions les plus fortes, deux par secteur, avec la raison et les vrais frais', async () => {
+    const { repo, tick } = setup();
+    const id = await openAccount(repo);
+    await tick(id, MONDAY);
+    assert.deepEqual(await held(repo, id), ['AAPL', 'AMD', 'JPM', 'NESN.SW', 'NVDA']); // MU serait la troisième puce
+    const nvda = (await repo.listTrades(id)).find((t) => t.symbol === 'NVDA')!;
+    assert.match(nvda.reason, /^N° 1 sur 6 actions en hausse : \+\d+ % en 6 mois\./);
+    assert.deepEqual(nvda.costs!.map((c) => c.kind), ['commission', 'fx']);
+    assert.ok(nvda.amount <= 1250 && nvda.amount > 1249, `${nvda.amount}`);
+    assert.equal(nvda.fxRate, 0.8);
+    const s = await computeSummary(repo, (await repo.getBot(id))!, MONDAY);
+    assert.ok(Math.abs(s.pnl + s.feesPaid) < 1e-6); // au départ, seuls les frais ont coûté
+    const [equity] = await repo.listEquity(id, 0, MONDAY, 100);
+    assert.ok(Math.abs(equity.equity - s.equity) < 1e-6);
   });
 
-  it('ne passe aucun ordre quand le marché est fermé ou que le bot est en pause', async () => {
-    const bot = await createBot({ strategy: 'buy_hold', params: {} });
-    const state = await repo.getBotState(bot.id);
-    const now = Date.now();
-    const bars = barsFromCloses([100, 101, 102], now - 4 * HOUR, HOUR);
-    await processSymbol(repo, bot, state, 'TEST', { quote: quote(102, now, false), bars, fx: 1 }, { now, trade: true });
-    await processSymbol(repo, bot, state, 'TEST', { quote: quote(102, now), bars, fx: 1 }, { now, trade: false });
-    assert.equal((await repo.listTrades(bot.id)).length, 0);
-    await processSymbol(repo, bot, state, 'TEST', { quote: quote(102, now), bars, fx: 1 }, { now, trade: true });
-    assert.equal((await repo.listTrades(bot.id)).length, 1);
+  it("n'achète qu'une fois par jour, et rien le week-end", async () => {
+    const { repo, tick } = setup();
+    const id = await openAccount(repo);
+    await tick(id, MONDAY - DAY); // dimanche
+    assert.equal((await repo.listTrades(id)).length, 0);
+    await tick(id, MONDAY);
+    await tick(id, MONDAY + MINUTE);
+    assert.equal((await repo.listTrades(id)).length, 5);
+  });
+
+  it("attend l'ouverture de la bourse", async () => {
+    const { repo, market, tick } = setup({ open: false });
+    const id = await openAccount(repo);
+    await tick(id, MONDAY - 8 * 3_600_000);
+    assert.equal((await repo.listTrades(id)).length, 0);
+    assert.equal((await repo.getBotState(id)).plan!.picks.filter((p) => p.status === 'pending').length, 5);
+    market.open = true;
+    await tick(id, MONDAY);
+    assert.equal((await repo.listTrades(id)).length, 5);
+    assert.ok((await repo.getBotState(id)).plan!.picks.every((p) => p.status === 'bought'));
+  });
+
+  it('se limite à 4 positions quand le S&P 500 est sous sa moyenne de 100 jours', async () => {
+    const { repo, tick } = setup({ index: -0.1 });
+    const id = await openAccount(repo);
+    await tick(id, MONDAY);
+    assert.deepEqual(await held(repo, id), ['AAPL', 'AMD', 'JPM', 'NVDA']);
+    const plan = (await repo.listLogs(id, 10)).find((l) => l.message.startsWith('Plan du jour'))!;
+    assert.match(plan.message, /4 places libres.*Marché faible : le S&P 500 .* le bot se limite à 4 positions/);
+  });
+
+  it('vend au stop quand une action perd 8 %, et ne la rachète pas dans la foulée', async () => {
+    const { repo, market, tick } = setup();
+    const id = await openAccount(repo);
+    await tick(id, MONDAY);
+    const { entryPrice } = (await repo.getPosition(id, 'NVDA'))!;
+    market.prices = { NVDA: entryPrice * 0.93 };
+    await tick(id, MONDAY + MINUTE);
+    assert.ok(await repo.getPosition(id, 'NVDA'));
+    market.prices = { NVDA: entryPrice * 0.919 };
+    await tick(id, MONDAY + 2 * MINUTE);
+    const [sale] = await repo.listTrades(id);
+    assert.equal(sale.trigger, 'stop_loss');
+    assert.ok(sale.pnl! < 0);
+    assert.match(sale.reason, /soit −8 % depuis l'achat/);
+    market.prices = {};
+    await tick(id, MONDAY + DAY);
+    assert.deepEqual(await held(repo, id), ['AAPL', 'AMD', 'JPM', 'MU', 'NESN.SW']); // MU prend la place
+  });
+
+  it('vend après 10 jours de bourse, même en gain', async () => {
+    const { repo, tick } = setup();
+    const id = await openAccount(repo);
+    await tick(id, MONDAY);
+    await tick(id, MONDAY + 11 * DAY); // vendredi de la deuxième semaine : 9 jours de bourse
+    assert.equal((await repo.listTrades(id)).filter((t) => t.side === 'SELL').length, 0);
+    await tick(id, MONDAY + 14 * DAY);
+    const sales = (await repo.listTrades(id)).filter((t) => t.side === 'SELL');
+    assert.equal(sales.length, 5);
+    assert.ok(sales.every((t) => t.trigger === 'time' && /10 jours de bourse/.test(t.reason)));
+    assert.deepEqual(await held(repo, id), ['MU']); // les autres se reposent 5 jours
+  });
+
+  it('en pause, il suit les cours mais ne passe aucun ordre', async () => {
+    const { repo, market, tick } = setup();
+    const id = await openAccount(repo);
+    await tick(id, MONDAY);
+    await repo.setBotStatus(id, 'paused');
+    market.prices = { NVDA: 10 };
+    await tick(id, MONDAY + MINUTE);
+    assert.equal((await repo.listTrades(id)).length, 5);
+    assert.equal((await repo.getPosition(id, 'NVDA'))!.lastPrice, 10);
+  });
+
+  it('limite de perte du compte : vend tout, puis se met en pause', async () => {
+    const { repo, market, tick } = setup();
+    const id = await openAccount(repo, { maxLossPct: 5, stopLossPct: 0 });
+    await tick(id, MONDAY);
+    market.prices = Object.fromEntries((await repo.getPositions(id)).map((p) => [p.symbol, p.entryPrice * 0.9]));
+    await tick(id, MONDAY + MINUTE);
+    const bot = (await repo.getBot(id))!;
+    assert.equal(bot.status, 'paused');
+    assert.deepEqual(await held(repo, id), []);
+    assert.equal((await repo.listTrades(id))[0].trigger, 'protection');
+    assert.ok((await repo.getBotState(id)).protection);
+  });
+
+  it('une division d’action ne déclenche pas le stop', async () => {
+    const { repo, market, splits, tick } = setup();
+    const id = await openAccount(repo);
+    await tick(id, MONDAY);
+    const before = (await repo.getPosition(id, 'NVDA'))!;
+    market.prices = { NVDA: before.entryPrice / 10 };
+    splits.NVDA = [{ time: MONDAY + DAY - 3_600_000, ratio: 10 }];
+    await tick(id, MONDAY + DAY);
+    const after = (await repo.getPosition(id, 'NVDA'))!;
+    assert.ok(Math.abs(after.qty - before.qty * 10) < 1e-9);
+    assert.ok(Math.abs(after.entryPrice - before.entryPrice / 10) < 1e-9);
+    assert.equal(after.costBasis, before.costBasis);
+  });
+
+  it('cours indisponibles : le bot le note, ne vend rien et continue', async () => {
+    const { repo, market, tick } = setup();
+    const id = await openAccount(repo);
+    await tick(id, MONDAY);
+    market.absent = ['NVDA'];
+    await tick(id, MONDAY + MINUTE);
+    assert.match((await repo.getBot(id))!.lastError!, /Cours indisponibles : NVDA/);
+    assert.ok(await repo.getPosition(id, 'NVDA'));
+    market.absent = [];
+    await tick(id, MONDAY + 2 * MINUTE);
+    assert.equal((await repo.getBot(id))!.lastError, null);
+  });
+
+  it('un ancien placement garde ses actions et ne rachète rien', async () => {
+    const { repo, tick } = setup();
+    const id = await openAccount(repo, { strategy: 'buy_hold', symbols: ['AAPL', 'NESN.SW'], params: {}, stopLossPct: 0, broker: 'yuh' });
+    await repo.insertPosition(id, { symbol: 'AAPL', qty: 5, currency: 'USD', entryPrice: 200, entryFx: 0.8, costBasis: 810, openedAt: MONDAY - 60 * DAY, lastPrice: 200, lastPriceAt: MONDAY - DAY, lastFx: 0.8 });
+    await tick(id, MONDAY);
+    assert.equal((await repo.listTrades(id)).length, 0);
+    assert.deepEqual(await held(repo, id), ['AAPL']);
+    const [p] = await positionsView(repo, (await repo.getBot(id))!, await repo.getBotState(id), MONDAY);
+    assert.equal(p.maxDays, null);
+    assert.equal(p.name, 'Apple');
+  });
+
+  it('le verrou empêche deux passages en même temps', async () => {
+    const { repo, tick } = setup();
+    const id = await openAccount(repo);
+    assert.equal(await repo.tryLockBot(id, MONDAY, 60_000), true);
+    await tick(id, MONDAY + 1000);
+    assert.equal((await repo.getBot(id))!.lastTickAt, null);
+    await tick(id, MONDAY + 120_000); // verrou expiré
+    assert.equal((await repo.getBot(id))!.lastTickAt, MONDAY + 120_000);
   });
 
   it('une transaction échouée est annulée entièrement', async () => {
-    const bot = await createBot();
+    const { repo } = setup();
+    const id = await openAccount(repo);
     await assert.rejects(
       repo.transaction(async (tx) => {
-        await tx.setCash(bot.id, 1);
+        await tx.setCash(id, 1);
         throw new Error('panne');
       }),
     );
-    assert.equal((await repo.getBot(bot.id))!.cash, 10_000);
+    assert.equal((await repo.getBot(id))!.cash, 10_000);
+  });
+});
+
+describe('ce que montre le bot', () => {
+  it('le soir, il annonce les achats prévus pour le lendemain', async () => {
+    const { repo, market, tick } = setup();
+    const id = await openAccount(repo);
+    await tick(id, MONDAY);
+    const show = async (now: number) => visiblePlan(repo, (await repo.getBot(id))!, await repo.getBotState(id), now);
+    const day = await show(MONDAY + MINUTE);
+    assert.equal(day.draft, false);
+    assert.equal(day.plan!.day, '2027-01-18');
+    const night = Date.parse('2027-01-18T21:20:00Z');
+    market.now = night;
+    await ensureScan(repo, night, market.fetchQuotes);
+    const evening = await show(night);
+    assert.equal(evening.draft, true);
+    assert.equal(evening.plan!.day, '2027-01-19');
+    assert.deepEqual(evening.plan!.picks.map((p) => p.symbol), []); // MU serait une troisième puce, le reste est déjà détenu
+    assert.equal(evening.plan!.free, 3);
+    // L'IA lit les news des positions.
+    assert.deepEqual((await symbolsToRead(repo, night)).sort(), ['AAPL', 'AMD', 'JPM', 'NESN.SW', 'NVDA']);
   });
 
-  it('le verrou empêche deux analyses simultanées du même bot', async () => {
-    const bot = await createBot();
-    const now = Date.now();
-    assert.equal(await repo.tryLockBot(bot.id, now, 60_000), true);
-    assert.equal(await repo.tryLockBot(bot.id, now + 1000, 60_000), false);
-    // Une analyse lancée pendant le verrou ne fait rien (et ne lève pas d'erreur).
-    await tickBot(repo, bot.id);
-    assert.equal((await repo.getBot(bot.id))!.lastTickAt, null);
-    await repo.unlockBot(bot.id);
-    assert.equal(await repo.tryLockBot(bot.id, now + 2000, 60_000), true);
-    // Un verrou expiré peut être repris.
-    assert.equal(await repo.tryLockBot(bot.id, now + 120_000, 60_000), true);
-    await repo.unlockBot(bot.id);
+  it('compare le compte au S&P 500, en francs', async () => {
+    const { repo } = setup();
+    const bot = (await repo.getBot(await openAccount(repo)))!;
+    assert.equal(benchmarkValue(bot, { [MARKET_INDEX]: 125.1 }, { [MARKET_INDEX]: 0.8 }), 10_000);
+    const up = benchmarkValue(bot, { [MARKET_INDEX]: 125.1 * 1.1 }, { [MARKET_INDEX]: 0.88 })!;
+    assert.ok(Math.abs(up - 12_100) < 1e-6); // +10 % de l'indice et +10 % du dollar
   });
 
-  it('calcule la référence Buy & Hold à parts égales', async () => {
-    const bot = await createBot({ symbols: ['A', 'B'], feePct: 0 });
-    const withPrices = { ...bot, startPrices: { A: 100, B: 50 }, startFx: { A: 1, B: 1 } };
-    assert.ok(Math.abs((benchmarkValue(withPrices, { A: 110, B: 45 }) as number) - (5000 * 1.1 + 5000 * 0.9)) < 1e-6);
-    assert.equal(benchmarkValue(withPrices, { A: 110 }), null);
+  it('compare un ancien placement aux mêmes actions gardées sans rien faire', async () => {
+    const { repo } = setup();
+    const id = await openAccount(repo, { strategy: 'buy_hold', symbols: ['A', 'B'], broker: 'simple' });
+    const bot = { ...(await repo.getBot(id))!, startPrices: { A: 100, B: 50 }, startFx: {} };
+    assert.ok(Math.abs(benchmarkValue(bot, { A: 110, B: 45 })! - 10_000) < 1);
+    assert.equal(benchmarkValue(bot, { A: 110 }), null);
   });
 
-  it('la référence Buy & Hold paie aussi les frais et subit le change', async () => {
-    const bot = await createBot({ symbols: ['AAPL'], broker: 'yuh' });
-    const b = { ...bot, startPrices: { AAPL: 200 }, startFx: { AAPL: 0.8 } };
-    // Même cours, même taux : il ne reste que les frais d'achat (courtage 0,5 %, change 0,95 %, timbre 0,15 %).
-    const flat = benchmarkValue(b, { AAPL: 200 }, { AAPL: 0.8 }, { AAPL: 'USD' }) as number;
-    assert.ok(flat < 10_000 && flat > 10_000 * (1 - 0.017), `${flat}`);
-    // Le dollar monte de 0,80 à 0,88 CHF : +10 % sur la partie investie.
-    const up = benchmarkValue(b, { AAPL: 200 }, { AAPL: 0.88 }, { AAPL: 'USD' }) as number;
-    assert.ok(Math.abs(up - (10_000 + (flat - 10_000) + (flat - 10_000 + 10_000) * 0.1)) < 20, `${up}`);
-  });
-
-  it('achète une action américaine depuis un compte en CHF, au vrai taux de change et avec les vrais frais', async () => {
-    const bot = await createBot({ symbols: ['AAPL'], strategy: 'buy_hold', params: {}, broker: 'swissquote', positionSizePct: 20, allowFractional: false });
-    const state = await repo.getBotState(bot.id);
-    const now = Date.now();
-    const bars = barsFromCloses([190, 195, 200], now - 4 * HOUR, HOUR);
-    const usd: Quote = { ...quote(200, now), symbol: 'AAPL', currency: 'USD' };
-    await processSymbol(repo, bot, state, 'AAPL', { quote: usd, bars, fx: 0.8 }, { now, trade: true });
-    const [t] = await repo.listTrades(bot.id);
-    assert.equal(t.currency, 'USD');
-    assert.equal(t.fxRate, 0.8);
-    // Budget 2 000 CHF : 12 actions × 200 USD × 0,80 = 1 920 CHF ; courtage 10 + change 0,95 % + timbre 0,15 %.
-    assert.equal(t.qty, 12);
-    const kinds = (t.costs ?? []).map((c) => c.kind).sort();
-    assert.deepEqual(kinds, ['commission', 'fx', 'stamp']);
-    assert.ok(Math.abs(t.fees - (10 + 1920 * 0.0095 + 1920 * 0.0015)) < 1e-6);
-    assert.ok(Math.abs(t.amount - (1920 + t.fees)) < 1e-6);
-    assert.ok(t.amount <= 2000);
-    // La valeur du portefeuille suit le cours ET le taux de change.
-    const pos = (await repo.getPosition(bot.id, 'AAPL'))!;
-    assert.equal(pos.lastFx, 0.8);
-    const s = await computeSummary(repo, (await repo.getBot(bot.id))!);
-    assert.ok(Math.abs(s.positionsValue - 1920) < 1e-6);
-  });
-
-  it('limite de perte : au-delà de la baisse acceptée, le bot vend tout puis se met en pause', async () => {
-    const bot = await createBot({ strategy: 'buy_hold', params: {}, positionSizePct: 100, feePct: 0, stopLossPct: 0, maxLossPct: 10 });
-    const state = await repo.getBotState(bot.id);
-    const now = Date.now();
-    const bars = barsFromCloses([100, 100, 100], now - 4 * HOUR, HOUR);
-    await processSymbol(repo, bot, state, 'TEST', { quote: quote(100, now), bars, fx: 1 }, { now, trade: true });
-    assert.ok(await repo.getPosition(bot.id, 'TEST'));
-
-    // −5 % : rien ne se passe.
-    await processSymbol(repo, bot, state, 'TEST', { quote: quote(95, now + 60_000), bars, fx: 1 }, { now: now + 60_000, trade: true });
-    assert.equal(await checkLossLimit(repo, (await repo.getBot(bot.id))!, state, now + 60_000), false);
-
-    // −12 % : la limite de −10 % est dépassée.
-    await processSymbol(repo, bot, state, 'TEST', { quote: quote(88, now + 120_000), bars, fx: 1 }, { now: now + 120_000, trade: true });
-    assert.equal(await checkLossLimit(repo, (await repo.getBot(bot.id))!, state, now + 120_000), true);
-    await processSymbol(repo, bot, state, 'TEST', { quote: quote(88, now + 180_000), bars, fx: 1 }, { now: now + 180_000, trade: true });
-    const [last] = await repo.listTrades(bot.id);
-    assert.equal(last.side, 'SELL');
-    assert.equal(last.trigger, 'protection');
-    assert.equal(await repo.getPosition(bot.id, 'TEST'), undefined);
-    await endProtectionIfDone(repo, (await repo.getBot(bot.id))!, state, now + 180_000);
-    assert.equal((await repo.getBot(bot.id))!.status, 'paused');
-  });
-
-  it('un placement du questionnaire explique ses achats par le profil, pas par la stratégie de référence', async () => {
-    const profile = { level: 2 as const, answers: {}, volatility: { TEST: 12 } };
-    const bot = await createBot({ strategy: 'buy_hold', params: {}, positionSizePct: 16, feePct: 0, stopLossPct: 0, maxLossPct: 10, profile });
-    const state = await repo.getBotState(bot.id);
-    const now = Date.now();
-    const bars = barsFromCloses([100, 100, 100], now - 4 * HOUR, HOUR);
-    await processSymbol(repo, bot, state, 'TEST', { quote: quote(100, now), bars, fx: 1 }, { now, trade: true });
-    const [buy] = await repo.listTrades(bot.id);
-    assert.equal(buy.side, 'BUY');
-    assert.match(buy.reason, /profil « Prudent »/);
-    assert.match(buy.reason, /plus de 10 %/);
-    assert.doesNotMatch(buy.reason, /stratégie de référence/);
+  it('mesure la plus grosse baisse et réduit la courbe sans perdre la fin', async () => {
+    const { repo } = setup();
+    const id = await openAccount(repo);
+    const values = [10_000, 12_000, 9_000, 13_000, 11_700];
+    for (let i = 0; i < values.length; i++) await repo.insertEquity(id, { time: MONDAY + i * MINUTE, equity: values[i], cash: 0, benchmark: null });
+    assert.ok(Math.abs((await repo.maxDrawdown(id, 10_000)) - 25) < 1e-9);
+    assert.ok(Math.abs((await repo.maxDrawdown(id, 18_000)) - 50) < 1e-9);
+    const small = await repo.listEquity(id, MONDAY, MONDAY + 4 * MINUTE, 2);
+    assert.deepEqual(small.map((p) => p.equity), [9_000, 11_700]);
+    assert.equal((await repo.lastEquity(id, MONDAY + 2 * MINUTE))!.equity, 12_000);
   });
 });

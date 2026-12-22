@@ -11,6 +11,7 @@ import {
   newsFromRow,
   parseState,
   positionFromRow,
+  scanFromRow,
   tradeFromRow,
   type BotState,
   type NewTrade,
@@ -118,6 +119,15 @@ CREATE TABLE IF NOT EXISTS news_analyses (
   cost_chf   REAL,
   error      TEXT
 );
+
+CREATE TABLE IF NOT EXISTS scans (
+  day     TEXT    PRIMARY KEY,
+  time    INTEGER NOT NULL,
+  status  TEXT    NOT NULL,
+  market  TEXT,
+  rows    TEXT    NOT NULL DEFAULT '[]',
+  missing TEXT    NOT NULL DEFAULT '[]'
+);
 `;
 
 type Row = Record<string, any>;
@@ -158,13 +168,12 @@ export function createSqliteRepo(dbPath: string): Repo {
     async insertBot(cfg: BotConfig, startPrices, startFx, now) {
       const res = run(
         `INSERT INTO bots (name, strategy, params, symbols, interval, currency, initial_capital, cash,
-           position_size_pct, stop_loss_pct, take_profit_pct, fee_pct, allow_fractional, broker, max_loss_pct, profile, start_prices, start_fx, started_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           position_size_pct, stop_loss_pct, take_profit_pct, fee_pct, allow_fractional, broker, max_loss_pct, start_prices, start_fx, started_at)
+         VALUES (?, ?, ?, ?, '1d', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         cfg.name,
         cfg.strategy,
         JSON.stringify(cfg.params),
         JSON.stringify(cfg.symbols),
-        cfg.interval,
         cfg.currency,
         cfg.initialCapital,
         cfg.initialCapital,
@@ -174,8 +183,7 @@ export function createSqliteRepo(dbPath: string): Repo {
         cfg.feePct,
         cfg.allowFractional ? 1 : 0,
         cfg.broker,
-        cfg.maxLossPct ?? 0,
-        cfg.profile ? JSON.stringify(cfg.profile) : null,
+        cfg.maxLossPct,
         JSON.stringify(startPrices),
         JSON.stringify(startFx),
         now,
@@ -194,9 +202,6 @@ export function createSqliteRepo(dbPath: string): Repo {
     async setBotName(id, name) {
       run('UPDATE bots SET name = ? WHERE id = ?', name, id);
     },
-    async setBotProfile(id, profile) {
-      run('UPDATE bots SET profile = ? WHERE id = ?', JSON.stringify(profile), id);
-    },
     async setCash(id, cash) {
       run('UPDATE bots SET cash = ? WHERE id = ?', cash, id);
     },
@@ -205,19 +210,6 @@ export function createSqliteRepo(dbPath: string): Repo {
     },
     async deleteBot(id) {
       run('DELETE FROM bots WHERE id = ?', id);
-    },
-    async resetBot(id, startPrices, startFx, now) {
-      await repo.transaction(async () => {
-        for (const table of ['positions', 'trades', 'equity', 'logs']) run(`DELETE FROM ${table} WHERE bot_id = ?`, id);
-        run(
-          `UPDATE bots SET cash = initial_capital, state = '{}', start_prices = ?, start_fx = ?, started_at = ?, last_tick_at = NULL, last_error = NULL
-           WHERE id = ?`,
-          JSON.stringify(startPrices),
-          JSON.stringify(startFx),
-          now,
-          id,
-        );
-      });
     },
     async tryLockBot(id, now, ttlMs) {
       const res = run('UPDATE bots SET lock_until = ? WHERE id = ? AND (lock_until IS NULL OR lock_until < ?)', now + ttlMs, id, now);
@@ -257,6 +249,9 @@ export function createSqliteRepo(dbPath: string): Repo {
     async updatePositionPrice(botId, symbol, price, fx, time) {
       run('UPDATE positions SET last_price = ?, last_fx = ?, last_price_at = ? WHERE bot_id = ? AND symbol = ?', price, fx, time, botId, symbol);
     },
+    async splitPosition(botId, symbol, ratio) {
+      run('UPDATE positions SET qty = qty * ?, entry_price = entry_price / ? WHERE bot_id = ? AND symbol = ?', ratio, ratio, botId, symbol);
+    },
 
     async insertTrade(botId, t: NewTrade) {
       const res = run(
@@ -289,24 +284,43 @@ export function createSqliteRepo(dbPath: string): Repo {
     },
     async tradeTotals(botId) {
       const r = get(
-        `SELECT COUNT(*) AS count, COALESCE(SUM(fees), 0) AS fees, COALESCE(SUM(pnl), 0) AS realized,
-                SUM(CASE WHEN side = 'SELL' THEN 1 ELSE 0 END) AS closed,
-                SUM(CASE WHEN side = 'SELL' AND pnl > 0 THEN 1 ELSE 0 END) AS wins
+        `SELECT COUNT(*) AS count, COALESCE(SUM(fees), 0) AS fees, SUM(CASE WHEN side = 'SELL' THEN 1 ELSE 0 END) AS closed,
+                SUM(CASE WHEN side = 'SELL' AND pnl > 0 THEN 1 ELSE 0 END) AS wins,
+                AVG(CASE WHEN pnl > 0 THEN pnl_pct END) AS avg_win,
+                AVG(CASE WHEN pnl <= 0 THEN pnl_pct END) AS avg_loss
          FROM trades WHERE bot_id = ?`,
         botId,
       ) as Row;
-      return { count: Number(r.count), fees: Number(r.fees), realizedPnl: Number(r.realized), closed: Number(r.closed ?? 0), wins: Number(r.wins ?? 0) };
+      return { count: Number(r.count), fees: Number(r.fees), closed: Number(r.closed ?? 0), wins: Number(r.wins ?? 0), avgWinPct: r.avg_win, avgLossPct: r.avg_loss };
     },
 
     async insertEquity(botId, p: EquityPoint) {
       run('INSERT INTO equity (bot_id, time, equity, cash, benchmark) VALUES (?, ?, ?, ?, ?)', botId, p.time, p.equity, p.cash, p.benchmark);
     },
-    async listEquity(botId) {
-      return all('SELECT time, equity, cash, benchmark FROM equity WHERE bot_id = ? ORDER BY time', botId).map(equityFromRow);
+    async listEquity(botId, from, to, points) {
+      const step = Math.max(1, Math.ceil((to - from + 1) / points));
+      // Avec MAX(), SQLite renvoie les autres colonnes de la ligne qui porte ce maximum.
+      return all(
+        'SELECT MAX(time) AS time, equity, cash, benchmark FROM equity WHERE bot_id = ? AND time >= ? AND time <= ? GROUP BY (time - CAST(? AS INTEGER)) / CAST(? AS INTEGER) ORDER BY 1',
+        botId,
+        from,
+        to,
+        from,
+        step,
+      ).map(equityFromRow);
     },
-    async lastEquity(botId) {
-      const row = get('SELECT time, equity, cash, benchmark FROM equity WHERE bot_id = ? ORDER BY time DESC LIMIT 1', botId);
+    async lastEquity(botId, before = Number.MAX_SAFE_INTEGER) {
+      const row = get('SELECT time, equity, cash, benchmark FROM equity WHERE bot_id = ? AND time < ? ORDER BY time DESC LIMIT 1', botId, before);
       return row ? equityFromRow(row) : undefined;
+    },
+    async maxDrawdown(botId, start) {
+      const row = get(
+        `SELECT MAX(1 - equity / MAX(peak, ?)) * 100 AS drawdown
+         FROM (SELECT equity, MAX(equity) OVER (ORDER BY time) AS peak FROM equity WHERE bot_id = ?)`,
+        start,
+        botId,
+      );
+      return Math.max(0, Number(row?.drawdown ?? 0));
     },
 
     async insertLog(botId, level: LogLevel, symbol, message, time = Date.now()) {
@@ -361,6 +375,37 @@ export function createSqliteRepo(dbPath: string): Repo {
          FROM news_analyses ORDER BY day DESC LIMIT ?`,
         limit,
       ).map(newsFromRow);
+    },
+
+    async claimScan(day, now, staleMs) {
+      const res = run(
+        `INSERT INTO scans (day, time, status) VALUES (?, ?, 'running')
+         ON CONFLICT (day) DO UPDATE SET time = excluded.time, status = 'running'
+           WHERE status = 'error' OR (status = 'running' AND time < ?)`,
+        day,
+        now,
+        now - staleMs,
+      );
+      return Number(res.changes) > 0;
+    },
+    async finishScan(day, scan) {
+      if (!scan) run(`UPDATE scans SET status = 'error' WHERE day = ?`, day);
+      else
+        run(
+          `UPDATE scans SET status = 'done', time = ?, market = ?, rows = ?, missing = ? WHERE day = ?`,
+          scan.time,
+          JSON.stringify(scan.market),
+          JSON.stringify(scan.rows),
+          JSON.stringify(scan.missing),
+          day,
+        );
+    },
+    async hasScan(day) {
+      return !!get(`SELECT 1 FROM scans WHERE day = ? AND status = 'done'`, day);
+    },
+    async latestScan() {
+      const row = get(`SELECT day, time, market, rows, missing FROM scans WHERE status = 'done' ORDER BY day DESC LIMIT 1`);
+      return row ? scanFromRow(row) : undefined;
     },
 
     async transaction(fn) {

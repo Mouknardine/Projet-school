@@ -1,10 +1,11 @@
 // L'analyse des news, une fois par soir : le serveur envoie les news du jour à un modèle de langage, qui donne une note
-// (négative, neutre ou positive) et une raison à chaque valeur suivie. Le lendemain, une note négative bloque l'achat.
+// (négative, neutre ou positive) et une raison à chaque action en portefeuille ou sur la liste d'achats. Le lendemain, une note négative bloque l'achat.
 // Le modèle ne peut rien faire d'autre : ni acheter, ni vendre. Tout est gardé en base pour pouvoir le vérifier.
 
-import { assetInfo } from '../../shared/profile.ts';
 import type { NewsAnalysis, NewsItem, NewsNote, NewsRating } from '../../shared/types.ts';
+import { stockOf } from '../../shared/universe.ts';
 import type { Repo } from '../repo.ts';
+import { addDays, shortDay, swissTime } from '../time.ts';
 import { collectNews, type FetchFn } from './feeds.ts';
 import { askModel, costChf, type LlmConfig } from './infomaniak.ts';
 
@@ -14,22 +15,6 @@ const EVENING_MINUTES = 22 * 60 + 30;
 const MAX_ATTEMPTS = 3;
 /** Une analyse « en cours » depuis plus longtemps que ça a été interrompue : on peut la reprendre. */
 const STALE_MS = 5 * 60_000;
-
-const swissClock = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Europe/Zurich',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  weekday: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-function swissTime(now: number): { day: string; weekday: string; minutes: number } {
-  const p = Object.fromEntries(swissClock.formatToParts(now).map((x) => [x.type, x.value]));
-  return { day: `${p.year}-${p.month}-${p.day}`, weekday: p.weekday, minutes: Number(p.hour) * 60 + Number(p.minute) };
-}
 
 /** Le jour (en Suisse) dont l'analyse doit être faite maintenant, ou null s'il est trop tôt. */
 export function dueDay(now: number): string | null {
@@ -45,11 +30,6 @@ export function newsHours(now: number): number {
   return swissTime(now).weekday === 'Sun' ? 48 : 24;
 }
 
-/** Le jour d'avant, calculé sur la date (et non « 24 h plus tôt », faux aux changements d'heure). */
-export function dayBefore(day: string): string {
-  return new Date(Date.parse(`${day}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-}
-
 // ---------------------------------------------------------------------------
 // La question posée au modèle
 // ---------------------------------------------------------------------------
@@ -61,7 +41,7 @@ export const SYSTEM_PROMPT = `Tu lis des news économiques pour un petit robot d
 
 Règles :
 - Appuie-toi uniquement sur les news fournies, pas sur ce que tu sais déjà de l'entreprise.
-- L'actualité générale compte seulement si elle touche clairement la valeur. Pour un fonds, c'est elle qui compte le plus.
+- L'actualité générale compte seulement si elle touche clairement la valeur.
 - Une baisse du cours déjà passée n'est pas une raison à elle seule : cherche la cause.
 - Dans le doute, réponds "neutre".
 - Une news sur un partenaire, un concurrent ou tout un secteur compte seulement si elle dit clairement que la valeur elle-même est touchée.
@@ -75,7 +55,7 @@ const RATINGS: Record<string, NewsRating> = { négative: 'negative', neutre: 'ne
 /** Une raison plus courte que ça n'explique rien (le modèle a déjà répondu juste « positive »). */
 const MIN_REASON = 15;
 
-const nameOf = (symbol: string) => assetInfo(symbol)?.name ?? symbol;
+const nameOf = (symbol: string) => stockOf(symbol)?.name ?? symbol;
 
 export function buildQuestion(symbols: string[], news: NewsItem[], now: number): string {
   const when = new Intl.DateTimeFormat('fr-CH', { timeZone: 'Europe/Zurich', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -84,10 +64,7 @@ export function buildQuestion(symbols: string[], news: NewsItem[], now: number):
   return [
     `Nous sommes le ${swissTime(now).day}. Voici les news des dernières ${newsHours(now)} heures.`,
     `## Actualité générale\n${block(news.filter((n) => n.symbol === null))}`,
-    ...symbols.map((s) => {
-      const info = assetInfo(s);
-      return `## ${s} : ${info ? `${info.name} (${info.what.replace(/\.$/, '')})` : s}\n${block(news.filter((n) => n.symbol === s))}`;
-    }),
+    ...symbols.map((s) => `## ${s} : ${nameOf(s)}${stockOf(s) ? ` (${stockOf(s)!.sector})` : ''}\n${block(news.filter((n) => n.symbol === s))}`),
     `Donne une note à ces ${symbols.length} valeurs : ${symbols.join(', ')}.`,
   ].join('\n\n');
 }
@@ -145,12 +122,6 @@ export function parseNotes(text: string, symbols: string[], news: NewsItem[]): N
 // L'analyse du soir
 // ---------------------------------------------------------------------------
 
-/** Les valeurs suivies par les bots qui tournent. */
-async function followedSymbols(repo: Repo): Promise<string[]> {
-  const bots = (await repo.listBots()).filter((b) => b.status === 'running');
-  return [...new Set(bots.flatMap((b) => b.symbols))].sort();
-}
-
 /** Lit les news et demande les notes, sans rien enregistrer. */
 export async function analyseNews(symbols: string[], llm: LlmConfig, now: number, fetchFn: FetchFn = fetch) {
   const { items: news, warnings } = await collectNews(symbols, now, newsHours(now), fetchFn);
@@ -178,10 +149,16 @@ export type EveningResult = 'too_early' | 'nothing_to_do' | 'done' | 'error';
  * L'analyse du soir. Peut être appelée aussi souvent qu'on veut : elle ne se fait qu'une fois par jour
  * (la base garde une seule ligne par jour, qui sert aussi de verrou).
  */
-export async function runEveningAnalysis(repo: Repo, llm: LlmConfig, now = Date.now(), fetchFn: FetchFn = fetch): Promise<EveningResult> {
+export async function runEveningAnalysis(
+  repo: Repo,
+  llm: LlmConfig,
+  symbolsToRead: (repo: Repo, now: number) => Promise<string[]>,
+  now = Date.now(),
+  fetchFn: FetchFn = fetch,
+): Promise<EveningResult> {
   const day = dueDay(now);
   if (!day) return 'too_early';
-  const symbols = await followedSymbols(repo);
+  const symbols = await symbolsToRead(repo, now);
   if (symbols.length === 0) return 'nothing_to_do';
   if (!(await repo.claimNewsDay(day, llm.model, now, { maxAttempts: MAX_ATTEMPTS, staleMs: STALE_MS }))) return 'nothing_to_do';
   try {
@@ -208,17 +185,16 @@ export async function activeNotes(repo: Repo, now = Date.now()): Promise<ActiveN
   const recent: NewsAnalysis[] = await repo.listNewsAnalyses(3);
   if (recent.length === 0) return null;
   const today = swissTime(now).day;
-  const found = [today, dayBefore(today)].map((d) => recent.find((a) => a.day === d && a.status === 'done')).find(Boolean);
+  const found = [today, addDays(today, -1)].map((d) => recent.find((a) => a.day === d && a.status === 'done')).find(Boolean);
   return found ? { day: found.day, notes: Object.fromEntries(found.notes.map((n) => [n.symbol, n])) } : { day: null, notes: {} };
 }
 
 const RATING_LABEL: Record<NewsRating, string> = { negative: 'négative', neutral: 'neutre', positive: 'positive' };
-const shortDay = (day: string) => `${day.slice(8, 10)}.${day.slice(5, 7)}`;
 
 /** Une phrase sur les news, ajoutée à l'explication de chaque achat (ou de chaque achat bloqué). */
 export function noteSentence(active: ActiveNotes, symbol: string): string {
   if (!active.day) return "Analyse des news : pas de note pour hier soir, le bot suit donc ses règles habituelles.";
   const note = active.notes[symbol];
-  if (!note) return `Analyse des news du ${shortDay(active.day)} : cette valeur n'était pas encore suivie, le bot suit donc ses règles habituelles.`;
+  if (!note) return `Analyse des news du ${shortDay(active.day)} : cette action n'a pas été lue, le bot suit donc ses règles habituelles.`;
   return `Analyse des news du ${shortDay(active.day)} : note ${RATING_LABEL[note.rating]}. ${note.reason}`;
 }

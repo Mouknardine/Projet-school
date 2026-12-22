@@ -6,37 +6,32 @@
 import type {
   Bot,
   BotConfig,
-  BotProfile,
   BotStatus,
   CostLine,
   EquityPoint,
   LogEntry,
   LogLevel,
   NewsAnalysis,
-  Session,
+  Plan,
+  Scan,
   Side,
   Trade,
   TradeTrigger,
 } from '../shared/types.ts';
+import { stockOf } from '../shared/universe.ts';
 
-/** Mémoire interne du bot entre deux analyses. */
+/** Mémoire interne du bot entre deux passages. */
 export interface BotState {
-  /** Heure de la dernière bougie analysée, par symbole (pour ne traiter chaque bougie qu'une fois). */
-  lastBar: Record<string, number>;
-  everHeld: Record<string, boolean>;
-  marketOpen: Record<string, boolean>;
-  lastPrice: Record<string, number>;
-  /** Informations d'affichage : nom, clôture de la veille et derniers cours (mini-courbe). */
+  /** Nom, cours, clôture de la veille, dernières clôtures et état de la bourse, par action (pour l'affichage). */
   names: Record<string, string>;
+  lastPrice: Record<string, number>;
   prevClose: Record<string, number>;
   spark: Record<string, number[]>;
-  /** Dernière réflexion du bot par action, affichée sur le dashboard (« ce que le bot en pense »). */
-  lastAnalysis: Record<string, { time: number; text: string }>;
-  /** Horaires d'ouverture de la bourse de chaque action. */
-  session: Record<string, Session>;
-  /** Devise de cotation de chaque action et dernier taux de change vers la devise du compte. */
+  marketOpen: Record<string, boolean>;
   currency: Record<string, string>;
   fx: Record<string, number>;
+  /** Les achats décidés pour la journée. */
+  plan?: Plan | null;
   /** Valeur de référence pour la limite de perte (le capital de départ, ou la valeur au moment d'une relance). */
   floorBase?: number;
   /** Limite de perte atteinte : le bot vend tout, n'achète plus, puis se met en pause. */
@@ -46,17 +41,14 @@ export interface BotState {
 export function parseState(raw: unknown): BotState {
   const s = (typeof raw === 'string' ? JSON.parse(raw) : raw ?? {}) as Partial<BotState>;
   return {
-    lastBar: s.lastBar ?? {},
-    everHeld: s.everHeld ?? {},
-    marketOpen: s.marketOpen ?? {},
-    lastPrice: s.lastPrice ?? {},
     names: s.names ?? {},
+    lastPrice: s.lastPrice ?? {},
     prevClose: s.prevClose ?? {},
     spark: s.spark ?? {},
-    lastAnalysis: s.lastAnalysis ?? {},
-    session: s.session ?? {},
+    marketOpen: s.marketOpen ?? {},
     currency: s.currency ?? {},
     fx: s.fx ?? {},
+    plan: s.plan ?? null,
     floorBase: s.floorBase,
     protection: s.protection ?? null,
   };
@@ -99,9 +91,10 @@ export interface NewTrade {
 export interface TradeTotals {
   count: number;
   fees: number;
-  realizedPnl: number;
   closed: number;
   wins: number;
+  avgWinPct: number | null;
+  avgLossPct: number | null;
 }
 
 /** Résultat d'une analyse des news : réussie (avec tout ce qui a été envoyé et reçu) ou en panne. */
@@ -120,13 +113,9 @@ export interface Repo {
   saveBotState(id: number, state: BotState): Promise<void>;
   setBotStatus(id: number, status: BotStatus): Promise<void>;
   setBotName(id: number, name: string): Promise<void>;
-  /** Met à jour ce qu'on garde du questionnaire (par exemple pour y ajouter la photo du choix des placements). */
-  setBotProfile(id: number, profile: BotProfile): Promise<void>;
   setCash(id: number, cash: number): Promise<void>;
   setBotTick(id: number, time: number, error: string | null): Promise<void>;
   deleteBot(id: number): Promise<void>;
-  /** Remet le bot à zéro : capital initial, aucune position, historique effacé. */
-  resetBot(id: number, startPrices: Record<string, number>, startFx: Record<string, number>, now: number): Promise<void>;
   /** Verrou d'analyse : empêche deux analyses simultanées du même bot (même sur plusieurs serveurs). */
   tryLockBot(id: number, now: number, ttlMs: number): Promise<boolean>;
   unlockBot(id: number): Promise<void>;
@@ -136,14 +125,20 @@ export interface Repo {
   insertPosition(botId: number, p: PositionRow): Promise<void>;
   deletePosition(botId: number, symbol: string): Promise<void>;
   updatePositionPrice(botId: number, symbol: string, price: number, fx: number, time: number): Promise<void>;
+  /** Après une division d'action : même valeur, mais plus d'actions et un prix d'achat plus petit. */
+  splitPosition(botId: number, symbol: string, ratio: number): Promise<void>;
 
   insertTrade(botId: number, t: NewTrade): Promise<number>;
   listTrades(botId: number, symbol?: string): Promise<Trade[]>;
   tradeTotals(botId: number): Promise<TradeTotals>;
 
   insertEquity(botId: number, p: EquityPoint): Promise<void>;
-  listEquity(botId: number): Promise<EquityPoint[]>;
-  lastEquity(botId: number): Promise<EquityPoint | undefined>;
+  /** La courbe du compte entre deux dates, réduite à `points` mesures au plus (la dernière de chaque tranche de temps). */
+  listEquity(botId: number, from: number, to: number, points: number): Promise<EquityPoint[]>;
+  /** La dernière mesure (avant une date, si elle est donnée). */
+  lastEquity(botId: number, before?: number): Promise<EquityPoint | undefined>;
+  /** Plus grosse baisse (en %) entre un sommet de la courbe et le creux qui suit. `start` est le capital de départ. */
+  maxDrawdown(botId: number, start: number): Promise<number>;
 
   insertLog(botId: number, level: LogLevel, symbol: string | null, message: string, time?: number): Promise<void>;
   listLogs(botId: number, limit: number, levels?: LogLevel[]): Promise<LogEntry[]>;
@@ -155,6 +150,13 @@ export interface Repo {
   claimNewsDay(day: string, model: string, now: number, opts: { maxAttempts: number; staleMs: number }): Promise<boolean>;
   finishNewsDay(day: string, result: NewsDayResult): Promise<void>;
   listNewsAnalyses(limit: number): Promise<NewsAnalysis[]>;
+
+  /** Réserve le tri d'un jour de bourse. Vrai si c'est à nous de le faire (première demande, panne ou tri interrompu). */
+  claimScan(day: string, now: number, staleMs: number): Promise<boolean>;
+  /** Enregistre le tri (null : il a échoué, il pourra être refait). */
+  finishScan(day: string, scan: Scan | null): Promise<void>;
+  hasScan(day: string): Promise<boolean>;
+  latestScan(): Promise<Scan | undefined>;
 
   /** Exécute plusieurs écritures de façon atomique (tout ou rien). */
   transaction<T>(fn: (tx: Repo) => Promise<T>): Promise<T>;
@@ -172,7 +174,6 @@ export function botFromRow(r: Row): Bot {
     strategy: r.strategy,
     params: json(r.params),
     symbols: json(r.symbols),
-    interval: r.interval,
     currency: r.currency,
     initialCapital: Number(r.initial_capital),
     cash: Number(r.cash),
@@ -183,7 +184,6 @@ export function botFromRow(r: Row): Bot {
     allowFractional: !!r.allow_fractional,
     broker: r.broker ?? 'simple',
     maxLossPct: Number(r.max_loss_pct ?? 0),
-    profile: r.profile ? (json(r.profile) as Bot['profile']) : null,
     startPrices: json(r.start_prices),
     startFx: json(r.start_fx ?? '{}') ?? {},
     createdAt: Number(r.started_at),
@@ -207,12 +207,18 @@ export function positionFromRow(r: Row): PositionRow {
   };
 }
 
+export function scanFromRow(r: Row): Scan {
+  const json = (v: unknown) => (typeof v === 'string' ? JSON.parse(v) : v);
+  return { day: r.day, time: Number(r.time), market: json(r.market), rows: json(r.rows), missing: json(r.missing) };
+}
+
 export function tradeFromRow(r: Row): Trade {
   return {
     id: Number(r.id),
     botId: Number(r.bot_id),
     time: Number(r.time),
     symbol: r.symbol,
+    name: stockOf(r.symbol)?.name ?? r.symbol,
     side: r.side,
     qty: Number(r.qty),
     price: Number(r.price),

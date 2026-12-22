@@ -27,7 +27,6 @@ app.route(
   '/api',
   createApi({
     repo,
-    tickSeconds: 60,
     adminPassword: async () => Deno.env.get('ADMIN_PASSWORD') || (await setting('admin_password')),
     cronSecret: () => setting('cron_secret'),
     llm: llmConfig(),

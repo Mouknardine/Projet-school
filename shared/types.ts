@@ -1,17 +1,15 @@
-// Types partagés entre le serveur (API) et le dashboard web.
+// Types partagés entre le serveur (API) et l'application web.
 // Convention : tous les horodatages sont en millisecondes (epoch UTC).
 
-export type Interval = '5m' | '15m' | '1h' | '1d';
 export type Side = 'BUY' | 'SELL';
 export type BotStatus = 'running' | 'paused';
-export type StrategyId = 'trend' | 'sma_cross' | 'rsi' | 'macd' | 'bollinger' | 'score' | 'buy_hold';
-export type TradeTrigger = 'signal' | 'stop_loss' | 'take_profit' | 'manual' | 'protection';
+/** « momentum » : le bot de trading. « buy_hold » : les anciens placements, que le bot garde sans rien racheter. */
+export type StrategyId = 'momentum' | 'buy_hold';
+/** Ce qui a déclenché un ordre : la règle, le stop, la durée maximale, la limite de perte du compte ou une vente à la main. */
+export type TradeTrigger = 'signal' | 'stop_loss' | 'take_profit' | 'time' | 'protection' | 'manual';
 export type LogLevel = 'info' | 'signal' | 'trade' | 'warn' | 'error';
-/** Banque ou courtier dont le bot applique les vrais tarifs (« simple » = un pourcentage fixe choisi à la main). */
+/** Banque ou courtier dont le bot applique les vrais tarifs (« simple » = un pourcentage fixe). */
 export type BrokerId = 'swissquote' | 'postfinance' | 'yuh' | 'ibkr' | 'simple';
-/** Devises proposées pour le compte du bot. */
-export const ACCOUNT_CURRENCIES = ['CHF', 'EUR', 'USD'] as const;
-export type AccountCurrency = (typeof ACCOUNT_CURRENCIES)[number];
 
 /** Une ligne de coût d'un ordre (courtage, change, droit de timbre…), dans la devise du compte. */
 export interface CostLine {
@@ -28,7 +26,6 @@ export interface BrokerInfo {
   name: string;
   kind: string;
   description: string;
-  /** Résumé lisible des frais (une ligne par élément). */
   fees: string[];
   fractional: boolean;
   /** Le courtier est-il suisse ? (droit de timbre fédéral) */
@@ -36,35 +33,7 @@ export interface BrokerInfo {
   source: string;
 }
 
-/** Aperçu des frais réels d'un achat puis d'une revente, pour une action donnée. */
-export interface CostPreviewItem {
-  symbol: string;
-  name: string;
-  /** Devise de cotation de l'action. */
-  currency: string;
-  price: number;
-  /** 1 unité de la devise de l'action = fxRate unités de la devise du compte. */
-  fxRate: number;
-  qty: number;
-  /** Valeur des actions achetées, dans la devise du compte. */
-  value: number;
-  buy: CostLine[];
-  buyTotal: number;
-  sell: CostLine[];
-  sellTotal: number;
-  /** Hausse du cours nécessaire pour couvrir les frais d'achat et de revente (en %). */
-  breakEvenPct: number;
-}
-
-export interface CostPreview {
-  currency: string;
-  /** Montant investi par achat (capital × part investie). */
-  amount: number;
-  items: CostPreviewItem[];
-  errors: string[];
-}
-
-/** Une bougie (chandelier) : prix d'ouverture, plus haut, plus bas, clôture et volume sur une période. */
+/** Une bougie : ouverture, plus haut, plus bas, clôture et volume sur une période. */
 export interface Bar {
   time: number;
   open: number;
@@ -74,112 +43,52 @@ export interface Bar {
   volume: number;
 }
 
-/** Paramètre réglable d'une stratégie (ex. période de la moyenne mobile). */
-export interface ParamDef {
-  key: string;
-  label: string;
-  default: number;
-  min: number;
-  max: number;
-  step: number;
-  help?: string;
+/** Les réglages de la règle de trading. Ils sont copiés dans chaque bot à sa création, puis ne changent plus. */
+export interface RuleParams {
+  /** La « force » d'une action : sa hausse sur ce nombre de jours de bourse. */
+  strengthDays: number;
+  /** Le cours doit être au-dessus de ces deux moyennes. */
+  trendDays: number;
+  shortDays: number;
+  /** Le marché est « faible » si le S&P 500 est sous sa moyenne sur ce nombre de jours. */
+  marketDays: number;
+  /** Nombre de positions en même temps : quand le marché monte, puis quand il est faible. */
+  slots: number;
+  weakSlots: number;
+  /** Maximum de positions par secteur. */
+  perSector: number;
+  /** Vente automatique après ce nombre de jours de bourse. */
+  maxDays: number;
+  /** Jours de bourse d'attente avant de racheter une action qu'on vient de vendre. */
+  restDays: number;
 }
 
-/** Indicateur à afficher sur le graphique : soit sur le prix, soit dans un panneau séparé (oscillateur). */
-export interface OverlayDef {
-  key: string;
-  label: string;
-  pane: 'price' | 'oscillator';
-  color: string;
-  type?: 'line' | 'histogram';
-  /** Lignes horizontales de référence (ex. 30 et 70 pour le RSI). */
-  levels?: number[];
-}
-
-export interface StrategyInfo {
-  id: StrategyId;
-  name: string;
-  short: string;
-  description: string;
-  rules: { buy: string; sell: string };
-  /** Pourquoi un bot peut rester un moment sans rien acheter avec cette stratégie. */
-  idle: string;
-  params: ParamDef[];
-}
-
-/** Configuration choisie par l'utilisateur à la création d'un bot. */
 export interface BotConfig {
   name: string;
   initialCapital: number;
+  /** Actions suivies (anciens placements). Vide pour le bot de trading : il suit tout l'univers. */
   symbols: string[];
   strategy: StrategyId;
   params: Record<string, number>;
-  interval: Interval;
-  /** Part du portefeuille investie à chaque nouvelle position (en %). */
+  /** Part du compte investie dans chaque position (en %). */
   positionSizePct: number;
   /** Vente automatique si la position perd X % (0 = désactivé). */
   stopLossPct: number;
-  /** Vente automatique si la position gagne X % (0 = désactivé). */
   takeProfitPct: number;
-  /** Frais de courtage par ordre, en % du montant (uniquement pour le courtier « simple »). */
+  /** Frais par ordre, en % (uniquement pour le courtier « simple »). */
   feePct: number;
   allowFractional: boolean;
-  /** Devise du compte : le capital et les résultats sont exprimés dans cette devise. */
-  currency: AccountCurrency | string;
-  /** Courtier dont le bot applique les tarifs réels. */
+  currency: string;
   broker: BrokerId;
-  /**
-   * Limite de perte globale (en %) : si la valeur du placement baisse de plus que ce pourcentage,
-   * le bot vend tout pour protéger le reste de l'argent, puis se met en pause. 0 = pas de limite.
-   */
+  /** Si le compte perd plus que ce pourcentage, le bot vend tout et se met en pause. 0 = pas de limite. */
   maxLossPct: number;
-  /** Résultat du questionnaire qui a servi à régler le bot (absent pour un bot réglé à la main). */
-  profile: BotProfile | null;
-}
-
-/** Niveau de risque d'un investisseur, de 1 (très prudent) à 5 (audacieux). */
-export type RiskLevel = 1 | 2 | 3 | 4 | 5;
-
-/** Ce qu'on garde du questionnaire avec le bot, pour expliquer ses réglages. */
-export interface BotProfile {
-  level: RiskLevel;
-  /** Réponses données (identifiant de la question → identifiant de la réponse). */
-  answers: Record<string, string>;
-  /** Agitation mesurée de chaque action au moment du choix (volatilité annuelle, en %). */
-  volatility: Record<string, number>;
-  /** Tout ce que le bot a mesuré au moment de choisir : permet de rejouer et d'expliquer son choix. */
-  selection?: SelectionSnapshot | null;
-}
-
-/** Ce que le bot a mesuré pour un placement candidat, sur l'année qui précède le choix (en monnaie du compte). */
-export interface SelectionMeasure {
-  symbol: string;
-  name: string;
-  /** Volatilité annuelle (en %) : de combien il bouge habituellement. */
-  volatility: number;
-  /** Évolution sur l'année passée (en %). */
-  perf1y: number;
-}
-
-/** La « photo » du choix des placements, gardée avec le bot. */
-export interface SelectionSnapshot {
-  /** Date des cours utilisés : le bot n'a vu que l'année qui précède. */
-  time: number;
-  /** Tous les placements analysés. */
-  measured: SelectionMeasure[];
-  /** Entreprises choisies par la personne. */
-  favorites: string[];
-  /** Placements proposés par le bot, puis retirés par la personne avant le lancement. */
-  removed: string[];
 }
 
 export interface Bot extends BotConfig {
   id: number;
   status: BotStatus;
-  currency: string;
   cash: number;
   startPrices: Record<string, number>;
-  /** Taux de change de chaque action vers la devise du compte au démarrage (1 si même devise). */
   startFx: Record<string, number>;
   createdAt: number;
   lastTickAt: number | null;
@@ -188,14 +97,13 @@ export interface Bot extends BotConfig {
 
 export interface Position {
   symbol: string;
+  name: string;
+  sector: string | null;
   qty: number;
-  /** Devise de cotation de l'action (USD, CHF, EUR…). */
   currency: string;
-  /** Prix moyen d'achat (hors frais), dans la devise de l'action. */
+  /** Prix d'achat (hors frais), dans la devise de l'action. */
   entryPrice: number;
-  /** Taux de change au moment de l'achat (devise de l'action → devise du compte). */
   entryFx: number;
-  /** Dernier taux de change connu. */
   lastFx: number;
   /** Montant total payé, frais inclus, dans la devise du compte. */
   costBasis: number;
@@ -206,8 +114,15 @@ export interface Position {
   marketValue: number;
   unrealizedPnl: number;
   unrealizedPnlPct: number;
+  /** Variation du jour de l'action (en %). */
+  dayChangePct: number | null;
   stopLossPrice: number | null;
-  takeProfitPrice: number | null;
+  /** Jours de bourse depuis l'achat, et maximum prévu (null : pas de limite de durée). */
+  daysHeld: number;
+  maxDays: number | null;
+  /** Derniers cours de clôture, pour la mini-courbe. */
+  spark: number[];
+  marketOpen: boolean | null;
 }
 
 export interface Trade {
@@ -215,21 +130,18 @@ export interface Trade {
   botId: number;
   time: number;
   symbol: string;
+  name: string;
   side: Side;
   qty: number;
-  /** Prix d'une action, dans sa devise de cotation. */
   price: number;
-  /** Devise de cotation de l'action. */
   currency: string;
-  /** Taux de change utilisé (1 unité de la devise de l'action = fxRate unités de la devise du compte). */
+  /** 1 unité de la devise de l'action = fxRate unités de la devise du compte. */
   fxRate: number;
-  /** Total des frais, dans la devise du compte. */
   fees: number;
-  /** Détail des frais (absent pour les anciens trades). */
   costs: CostLine[] | null;
   /** Montant net dans la devise du compte : débité pour un achat, crédité pour une vente. */
   amount: number;
-  /** Résultat réalisé (uniquement pour les ventes). */
+  /** Résultat réalisé, tous frais compris (uniquement pour les ventes). */
   pnl: number | null;
   pnlPct: number | null;
   reason: string;
@@ -252,10 +164,72 @@ export interface LogEntry {
   message: string;
 }
 
-/** Note donnée par le modèle de langage à une valeur, d'après les news du jour. */
+// ---------------------------------------------------------------------------
+// Le tri du soir et les achats prévus
+// ---------------------------------------------------------------------------
+
+/** Ce que le bot a mesuré pour une action, sur des cours de clôture uniquement. */
+export interface ScanRow {
+  symbol: string;
+  price: number;
+  /** Hausse sur 126 jours de bourse, soit environ 6 mois (en %). */
+  strength: number;
+  /** Cours moyen des 50 et des 10 derniers jours. */
+  trend: number;
+  short: number;
+  /** Place dans le classement des actions achetables (null : le cours est sous une de ses moyennes). */
+  rank: number | null;
+}
+
+/** L'état du marché : le S&P 500 par rapport à sa moyenne des 100 derniers jours. */
+export interface MarketState {
+  price: number;
+  average: number;
+  ok: boolean;
+}
+
+export interface Scan {
+  /** Jour de bourse analysé (« 2027-01-18 »). */
+  day: string;
+  time: number;
+  market: MarketState;
+  rows: ScanRow[];
+  /** Actions sans cours utilisable ce soir-là. */
+  missing: string[];
+}
+
+export type PickStatus = 'pending' | 'bought' | 'blocked' | 'missed';
+
+/** Un achat prévu pour la prochaine séance. */
+export interface Pick {
+  symbol: string;
+  name: string;
+  sector: string;
+  rank: number;
+  strength: number;
+  status: PickStatus;
+  /** Pourquoi cette action, et ce que disent les news. */
+  reason: string;
+}
+
+export interface Plan {
+  /** Jour de bourse où les achats doivent se faire. */
+  day: string;
+  /** Soir du tri qui a servi à choisir. */
+  scanDay: string;
+  marketOk: boolean;
+  /** Nombre de positions permises ce jour-là, et places encore libres. */
+  slots: number;
+  free: number;
+  picks: Pick[];
+}
+
+// ---------------------------------------------------------------------------
+// L'analyse des news
+// ---------------------------------------------------------------------------
+
 export type NewsRating = 'negative' | 'neutral' | 'positive';
 
-/** Une news lue le soir, telle que publiée par sa source. */
 export interface NewsItem {
   /** Valeur concernée, ou null pour l'actualité générale. */
   symbol: string | null;
@@ -276,14 +250,12 @@ export interface NewsNote {
 
 /** L'analyse des news d'un soir : ce que le modèle a lu, et les notes qu'il a données pour le lendemain. */
 export interface NewsAnalysis {
-  /** Jour de l'analyse en Suisse (« 2027-01-18 »). */
   day: string;
   time: number;
   status: 'running' | 'done' | 'error';
   model: string;
   attempts: number;
   news: NewsItem[];
-  /** Flux de news qui n'ont pas répondu ce soir-là. */
   warnings: string[];
   notes: NewsNote[];
   tokensIn: number;
@@ -294,13 +266,15 @@ export interface NewsAnalysis {
 }
 
 export interface NewsOverview {
-  /** L'analyse est-elle branchée sur ce serveur (clé d'accès à l'IA présente) ? */
   enabled: boolean;
   model: string;
   source: string;
-  /** Les dernières analyses, de la plus récente à la plus ancienne. */
   analyses: NewsAnalysis[];
 }
+
+// ---------------------------------------------------------------------------
+// Réponses de l'API
+// ---------------------------------------------------------------------------
 
 export interface BotSummary {
   equity: number;
@@ -308,62 +282,38 @@ export interface BotSummary {
   positionsValue: number;
   pnl: number;
   pnlPct: number;
-  benchmarkEquity: number | null;
+  /** Depuis la clôture de la veille. */
+  dayPnl: number | null;
+  dayPnlPct: number | null;
   benchmarkPnlPct: number | null;
-  realizedPnl: number;
-  unrealizedPnl: number;
   feesPaid: number;
   tradesCount: number;
   closedTrades: number;
   winRate: number | null;
+  avgWinPct: number | null;
+  avgLossPct: number | null;
+  /** Plus grosse baisse entre un sommet et le creux qui suit (en %). */
   maxDrawdownPct: number;
-  /** Petite série pour les mini-graphiques (cartes de la page d'accueil). */
-  sparkline: number[];
+  /** Écart-type des variations quotidiennes, ramené à l'année (en %). Null avant 5 jours de bourse. */
+  volatilityPct: number | null;
 }
 
 export interface BotListItem {
   bot: Bot;
   summary: BotSummary;
-  /** La bourse d'au moins une des actions est-elle ouverte ? (null : pas encore observé) */
-  marketOpen: boolean | null;
-}
-
-/** Horaires de la séance de bourse du jour (début et fin, en millisecondes). */
-export interface Session {
-  start: number;
-  end: number;
-}
-
-export interface WatchItem {
-  symbol: string;
-  name: string | null;
-  /** Devise de cotation de l'action. */
-  currency: string | null;
-  /** Taux de change actuel vers la devise du compte. */
-  fx: number | null;
-  price: number | null;
-  marketOpen: boolean | null;
-  /** Variation du cours depuis le lancement du bot (en %). */
-  sinceStartPct: number | null;
-  /** Variation du jour (par rapport à la clôture de la veille, en %). */
-  dayChangePct: number | null;
-  /** Derniers cours de clôture, pour la mini-courbe. */
-  spark: number[];
-  /** Dernière réflexion du bot sur cette action (ce qu'il a observé et décidé). */
-  lastAnalysis: { time: number; text: string } | null;
-  /** Horaires d'ouverture de la bourse de cette action. */
-  session: Session | null;
 }
 
 export interface BotDetail {
   bot: Bot;
   summary: BotSummary;
   positions: Position[];
-  strategy: StrategyInfo;
-  watchlist: WatchItem[];
-  /** Limite de perte globale : en dessous de cette valeur, le bot vend tout (null si pas de limite). */
+  /** Achats du jour (décidés le matin), puis achats prévus pour la prochaine séance dès que le tri du soir est fait. */
+  plan: Plan | null;
+  /** Le plan affiché est-il encore provisoire ? (les news du soir peuvent encore bloquer un achat) */
+  planDraft: boolean;
+  /** En dessous de cette valeur, le bot vend tout (null si pas de limite). */
   lossFloor: number | null;
-  /** Limite atteinte : depuis quand, et la valeur du placement à ce moment-là. */
+  /** Limite atteinte : depuis quand, et la valeur du compte à ce moment-là. */
   protection: { since: number; equity: number; base: number } | null;
 }
 
@@ -376,69 +326,42 @@ export interface Quote {
   priceTime: number;
   previousClose: number | null;
   marketOpen: boolean;
-  /** Horaires de la séance du jour, quand Yahoo Finance les fournit. */
-  session?: Session | null;
+  /** Horaires de la séance en cours ou de la prochaine. */
+  session: { start: number; end: number } | null;
 }
 
-export interface SymbolSearchResult {
+/** Une ligne de la page « Marché ». */
+export interface MarketRow {
   symbol: string;
-  name: string;
-  exchange: string;
-  type: string;
+  price: number | null;
+  currency: string | null;
+  dayChangePct: number | null;
+  marketOpen: boolean;
+  spark: number[];
+  strength: number | null;
+  rank: number | null;
+  rating: NewsRating | null;
 }
 
-export interface ChartResponse {
+export interface MarketOverview {
+  time: number;
+  scanDay: string | null;
+  market: MarketState | null;
+  rows: MarketRow[];
+}
+
+export type ChartRange = '1d' | '5d' | '1mo' | '6mo' | '1y';
+
+export interface StockDetail {
   quote: Quote;
-  interval: Interval;
+  range: ChartRange;
   bars: Bar[];
-  overlays: OverlayDef[];
-  series: Record<string, (number | null)[]>;
-  trades: Trade[];
-}
-
-export interface BacktestRequest extends Omit<BotConfig, 'name'> {
-  range: string;
-}
-
-export interface BacktestStats {
-  startTime: number;
-  endTime: number;
-  finalEquity: number;
-  totalReturnPct: number;
-  benchmarkReturnPct: number;
-  maxDrawdownPct: number;
-  benchmarkMaxDrawdownPct: number;
-  volatilityPct: number | null;
-  sharpe: number | null;
-  closedTrades: number;
-  winRate: number | null;
-  profitFactor: number | null;
-  avgWinPct: number | null;
-  avgLossPct: number | null;
-  feesPaid: number;
-  exposurePct: number;
-}
-
-export interface BacktestResult {
-  currency: string;
-  interval: Interval;
-  range: string;
-  warmupBars: number;
-  /** Moment où la limite de perte globale a été atteinte (le bot a tout vendu), ou null. */
-  protectionAt: number | null;
-  equity: EquityPoint[];
-  trades: Omit<Trade, 'id' | 'botId'>[];
-  openPositions: { symbol: string; qty: number; entryPrice: number; lastPrice: number }[];
-  stats: BacktestStats;
-  /** Données pour afficher le graphique de chaque action avec ses indicateurs. */
-  overlays: OverlayDef[];
-  charts: Record<string, { bars: Bar[]; series: Record<string, (number | null)[]> }>;
+  /** Moyenne des 50 derniers jours, bougie par bougie (null pour les périodes de moins d'un mois). */
+  trend: (number | null)[] | null;
+  scan: (ScanRow & { day: string }) | null;
+  note: (NewsNote & { day: string }) | null;
 }
 
 export interface AppConfig {
   authRequired: boolean;
-  tickSeconds: number;
-  brokers: BrokerInfo[];
-  accountCurrencies: string[];
-  intervals: { id: Interval; label: string; backtestRanges: { id: string; label: string }[] }[];
 }

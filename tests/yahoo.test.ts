@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { closedBars, MarketDataError, parseChart, rangeFor } from '../server/market/yahoo.ts';
+import { finalCloses, fxRate, MarketDataError, parseChart, parseSparks } from '../server/market/yahoo.ts';
 
 // Structure d'une réponse de l'API « chart » de Yahoo Finance (v8).
 function chartResponse(opts: { now: number; timestamps: number[]; closes: (number | null)[]; regularMarketTime: number }) {
@@ -66,18 +66,52 @@ describe('données Yahoo Finance', () => {
     assert.throws(() => parseChart(json), MarketDataError);
   });
 
-  it('écarte la bougie en cours de formation quand le marché est ouvert', () => {
-    const json = chartResponse({ now, timestamps: [t0, t0 + 300, t0 + 600, t0 + 900], closes: [1, 2, 3, 4], regularMarketTime: now / 1000 });
-    const { bars } = parseChart(json, now);
-    // La dernière bougie a démarré à now − 0 s : elle n'est pas terminée.
-    assert.equal(closedBars(bars, '5m', true, now).length, 3);
-    assert.equal(closedBars(bars, '5m', false, now).length, 4);
+  it('lit les divisions d’actions', () => {
+    const json = chartResponse({ now, timestamps: [t0], closes: [230], regularMarketTime: now / 1000 }) as any;
+    json.chart.result[0].events = { splits: { a: { date: 1_718_026_200, numerator: 10, denominator: 1 } } };
+    assert.deepEqual(parseChart(json, now).splits, [{ time: 1_718_026_200_000, ratio: 10 }]);
   });
 
-  it('choisit une plage d’historique suffisante', () => {
-    assert.equal(rangeFor('1d', 60), '6mo');
-    assert.equal(rangeFor('1d', 200), '1y');
-    assert.equal(rangeFor('1d', 210), '2y');
-    assert.equal(rangeFor('5m', 60), '5d');
+  /** Réponse groupée : une clôture par jour, la dernière étant celle du jour en cours. */
+  const spark = (symbol: string, closes: (number | null)[], price: number) => ({
+    symbol,
+    response: [
+      {
+        meta: {
+          symbol,
+          currency: symbol.endsWith('=X') ? 'CHF' : 'USD',
+          longName: symbol,
+          regularMarketPrice: price,
+          regularMarketTime: now / 1000 - 10,
+          gmtoffset: -14400,
+          chartPreviousClose: 1,
+          currentTradingPeriod: { regular: { start: now / 1000 - 5400, end: now / 1000 + 18_000 } },
+        },
+        timestamp: closes.map((_, i) => (i === closes.length - 1 ? now / 1000 - 10 : now / 1000 - 5400 - (closes.length - 1 - i) * 86_400)),
+        indicators: { quote: [{ close: closes }] },
+      },
+    ],
+  });
+
+  it('lit plusieurs actions d’un coup, avec la clôture de la veille', () => {
+    const [aapl, bad] = parseSparks({ spark: { result: [spark('AAPL', [100, null, 104, 106], 106), { symbol: 'XXX', response: [] }] } }, now);
+    assert.equal(bad, undefined);
+    assert.equal(aapl.price, 106);
+    assert.equal(aapl.previousClose, 104);
+    assert.equal(aapl.marketOpen, true);
+    assert.deepEqual(aapl.closes.map((c) => c.close), [100, 104, 106]);
+  });
+
+  it('écarte le cours du jour tant que la séance n’est pas finie', () => {
+    const [q] = parseSparks({ spark: { result: [spark('AAPL', [100, 104, 106], 106)] } }, now);
+    assert.deepEqual(finalCloses(q, now), [100, 104]);
+    assert.deepEqual(finalCloses(q, now + 6 * 3_600_000), [100, 104, 106]);
+  });
+
+  it('donne le taux de change, ou rien s’il manque', () => {
+    const quotes = new Map(parseSparks({ spark: { result: [spark('USDCHF=X', [0.8, 0.81], 0.81)] } }, now).map((q) => [q.symbol, q]));
+    assert.equal(fxRate(quotes, 'USD', 'CHF'), 0.81);
+    assert.equal(fxRate(quotes, 'CHF', 'CHF'), 1);
+    assert.equal(fxRate(quotes, 'EUR', 'CHF'), null);
   });
 });

@@ -49,10 +49,10 @@ describe('frais réels d’un ordre', () => {
     near(c.commission, 1);
   });
 
-  it('Interactive Brokers : 1 USD minimum, change minimum 2 USD, pas de droit de timbre suisse', () => {
+  it('Interactive Brokers : 1 USD minimum, change à 0,03 %, pas de droit de timbre suisse', () => {
     const c = kinds(orderCosts({ ...base, broker: 'ibkr' }));
     near(c.commission, 1 * 0.8);
-    near(c.fx, 2 * 0.8);
+    near(c.fx, 1600 * 0.0003);
     assert.equal(c.stamp, undefined);
   });
 

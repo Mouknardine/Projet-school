@@ -10,6 +10,7 @@ import {
   newsFromRow,
   parseState,
   positionFromRow,
+  scanFromRow,
   tradeFromRow,
   type BotState,
   type NewTrade,
@@ -120,6 +121,16 @@ create table if not exists news_analyses (
   error      text
 );
 
+-- Le tri du soir : une ligne par jour de bourse, avec les mesures de toutes les actions.
+create table if not exists scans (
+  day     text primary key,
+  time    bigint not null,
+  status  text   not null,
+  market  jsonb,
+  rows    jsonb  not null default '[]'::jsonb,
+  missing jsonb  not null default '[]'::jsonb
+);
+
 -- Colonnes ajoutées après la première version (devises, change et détail des frais).
 alter table bots add column if not exists broker text not null default 'simple';
 alter table bots add column if not exists start_fx jsonb not null default '{}'::jsonb;
@@ -139,6 +150,7 @@ alter table trades enable row level security;
 alter table equity enable row level security;
 alter table logs enable row level security;
 alter table news_analyses enable row level security;
+alter table scans enable row level security;
 `;
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -161,10 +173,10 @@ export function createPostgresRepo(sql: Sql): Repo {
     async insertBot(cfg: BotConfig, startPrices, startFx, now) {
       const [row] = await sql`
         insert into bots (name, strategy, params, symbols, "interval", currency, initial_capital, cash,
-          position_size_pct, stop_loss_pct, take_profit_pct, fee_pct, allow_fractional, broker, max_loss_pct, profile, start_prices, start_fx, started_at)
-        values (${cfg.name}, ${cfg.strategy}, ${json(cfg.params)}::jsonb, ${json(cfg.symbols)}::jsonb, ${cfg.interval}, ${cfg.currency},
+          position_size_pct, stop_loss_pct, take_profit_pct, fee_pct, allow_fractional, broker, max_loss_pct, start_prices, start_fx, started_at)
+        values (${cfg.name}, ${cfg.strategy}, ${json(cfg.params)}::jsonb, ${json(cfg.symbols)}::jsonb, '1d', ${cfg.currency},
           ${cfg.initialCapital}, ${cfg.initialCapital}, ${cfg.positionSizePct}, ${cfg.stopLossPct}, ${cfg.takeProfitPct},
-          ${cfg.feePct}, ${cfg.allowFractional}, ${cfg.broker}, ${cfg.maxLossPct ?? 0}, ${cfg.profile ? json(cfg.profile) : null}::jsonb,
+          ${cfg.feePct}, ${cfg.allowFractional}, ${cfg.broker}, ${cfg.maxLossPct},
           ${json(startPrices)}::jsonb, ${json(startFx)}::jsonb, ${now})
         returning id`;
       return Number(row.id);
@@ -182,9 +194,6 @@ export function createPostgresRepo(sql: Sql): Repo {
     async setBotName(id, name) {
       await sql`update bots set name = ${name} where id = ${id}`;
     },
-    async setBotProfile(id, profile) {
-      await sql`update bots set profile = ${json(profile)}::jsonb where id = ${id}`;
-    },
     async setCash(id, cash) {
       await sql`update bots set cash = ${cash} where id = ${id}`;
     },
@@ -193,18 +202,6 @@ export function createPostgresRepo(sql: Sql): Repo {
     },
     async deleteBot(id) {
       await sql`delete from bots where id = ${id}`;
-    },
-    async resetBot(id, startPrices, startFx, now) {
-      const exec = async (s: Sql) => {
-        await s`delete from positions where bot_id = ${id}`;
-        await s`delete from trades where bot_id = ${id}`;
-        await s`delete from equity where bot_id = ${id}`;
-        await s`delete from logs where bot_id = ${id}`;
-        await s`update bots set cash = initial_capital, state = '{}'::jsonb, start_prices = ${json(startPrices)}::jsonb,
-                 start_fx = ${json(startFx)}::jsonb, started_at = ${now}, last_tick_at = null, last_error = null where id = ${id}`;
-      };
-      if ('begin' in sql) await (sql as postgres.Sql).begin((tx) => exec(tx));
-      else await exec(sql);
     },
     async tryLockBot(id, now, ttlMs) {
       const rows = await sql`update bots set lock_until = ${now + ttlMs}
@@ -233,6 +230,9 @@ export function createPostgresRepo(sql: Sql): Repo {
     async updatePositionPrice(botId, symbol, price, fx, time) {
       await sql`update positions set last_price = ${price}, last_fx = ${fx}, last_price_at = ${time} where bot_id = ${botId} and symbol = ${symbol}`;
     },
+    async splitPosition(botId, symbol, ratio) {
+      await sql`update positions set qty = qty * ${ratio}, entry_price = entry_price / ${ratio} where bot_id = ${botId} and symbol = ${symbol}`;
+    },
 
     async insertTrade(botId, t: NewTrade) {
       const [row] = await sql`
@@ -252,22 +252,42 @@ export function createPostgresRepo(sql: Sql): Repo {
       const [r] = await sql`
         select count(*)::int as count,
                coalesce(sum(fees), 0)::float8 as fees,
-               coalesce(sum(pnl), 0)::float8 as realized,
                (count(*) filter (where side = 'SELL'))::int as closed,
-               (count(*) filter (where side = 'SELL' and pnl > 0))::int as wins
+               (count(*) filter (where side = 'SELL' and pnl > 0))::int as wins,
+               avg(pnl_pct) filter (where pnl > 0) as avg_win,
+               avg(pnl_pct) filter (where pnl <= 0) as avg_loss
         from trades where bot_id = ${botId}`;
-      return { count: Number(r.count), fees: Number(r.fees), realizedPnl: Number(r.realized), closed: Number(r.closed), wins: Number(r.wins) };
+      return {
+        count: Number(r.count),
+        fees: Number(r.fees),
+        closed: Number(r.closed),
+        wins: Number(r.wins),
+        avgWinPct: r.avg_win === null ? null : Number(r.avg_win),
+        avgLossPct: r.avg_loss === null ? null : Number(r.avg_loss),
+      };
     },
 
     async insertEquity(botId, p: EquityPoint) {
       await sql`insert into equity (bot_id, time, equity, cash, benchmark) values (${botId}, ${p.time}, ${p.equity}, ${p.cash}, ${p.benchmark})`;
     },
-    async listEquity(botId) {
-      return (await sql`select time, equity, cash, benchmark from equity where bot_id = ${botId} order by time`).map(equityFromRow);
+    async listEquity(botId, from, to, points) {
+      const step = Math.max(1, Math.ceil((to - from + 1) / points));
+      const rows = await sql`
+        select distinct on (slice) time, equity, cash, benchmark
+        from (select (time - ${from}::bigint) / ${step}::bigint as slice, time, equity, cash, benchmark from equity
+              where bot_id = ${botId} and time >= ${from} and time <= ${to}) sampled
+        order by slice, time desc`;
+      return rows.map(equityFromRow);
     },
-    async lastEquity(botId) {
-      const [row] = await sql`select time, equity, cash, benchmark from equity where bot_id = ${botId} order by time desc limit 1`;
+    async lastEquity(botId, before = Number.MAX_SAFE_INTEGER) {
+      const [row] = await sql`select time, equity, cash, benchmark from equity where bot_id = ${botId} and time < ${before} order by time desc limit 1`;
       return row ? equityFromRow(row) : undefined;
+    },
+    async maxDrawdown(botId, start) {
+      const [row] = await sql`
+        select max(1 - equity / greatest(peak, ${start}::float8)) * 100 as drawdown
+        from (select equity, max(equity) over (order by time) as peak from equity where bot_id = ${botId}) curve`;
+      return Math.max(0, Number(row?.drawdown ?? 0));
     },
 
     async insertLog(botId, level: LogLevel, symbol, message, time = Date.now()) {
@@ -301,6 +321,28 @@ export function createPostgresRepo(sql: Sql): Repo {
       const rows = await sql`select day, time, status, model, attempts, news, warnings, notes, tokens_in, tokens_out, cost_chf, error
         from news_analyses order by day desc limit ${limit}`;
       return rows.map(newsFromRow);
+    },
+
+    async claimScan(day, now, staleMs) {
+      const rows = await sql`
+        insert into scans as s (day, time, status) values (${day}, ${now}, 'running')
+        on conflict (day) do update set time = excluded.time, status = 'running'
+          where s.status = 'error' or (s.status = 'running' and s.time < ${now - staleMs})
+        returning day`;
+      return rows.length > 0;
+    },
+    async finishScan(day, scan) {
+      if (!scan) await sql`update scans set status = 'error' where day = ${day}`;
+      else
+        await sql`update scans set status = 'done', time = ${scan.time}, market = ${json(scan.market)}::text::jsonb, rows = ${json(scan.rows)}::text::jsonb,
+          missing = ${json(scan.missing)}::text::jsonb where day = ${day}`;
+    },
+    async hasScan(day) {
+      return (await sql`select 1 from scans where day = ${day} and status = 'done'`).length > 0;
+    },
+    async latestScan() {
+      const [row] = await sql`select day, time, market, rows, missing from scans where status = 'done' order by day desc limit 1`;
+      return row ? scanFromRow(row) : undefined;
     },
 
     async transaction(fn) {

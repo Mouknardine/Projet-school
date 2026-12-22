@@ -62,8 +62,6 @@ interface BrokerModel extends BrokerInfo {
   commission(market: Market, value: number, valueAccount: number, qty: number): Fee;
   /** Frais de change en % du montant converti (actions cotées dans une autre devise que le compte). */
   fxPct: number;
-  /** Frais de change minimum (dans la devise du compte), le cas échéant. */
-  fxMin?: number;
 }
 
 /** Barème par paliers : le premier palier dont la borne dépasse le montant s'applique. */
@@ -187,15 +185,16 @@ const BROKERS: Record<Exclude<BrokerId, 'simple'>, BrokerModel> = {
     fees: [
       'Actions US : 0,005 USD par action, minimum 1 USD, maximum 1 % de l’ordre',
       'Bourse suisse : 0,05 % de l’ordre, minimum 5 CHF ; Paris et Europe : 0,05 %, minimum 3 EUR',
-      'Change : presque gratuit (0,002 %, minimum 2 USD)',
+      'Change : 0,03 % du montant converti (conversion automatique, sans minimum)',
       'Pas de droit de timbre suisse (courtier étranger)',
       'Cryptos : 0,18 %, minimum 1,75 USD',
     ],
     fractional: true,
     swiss: false,
     source: 'https://www.interactivebrokers.com/fr/pricing/commissions-stocks.php',
-    fxPct: 0.002,
-    fxMin: 2,
+    // Conversion automatique « AutoFX » des comptes au comptant : 0,03 % dans le taux, sans commission ni minimum
+    // (FAQ officielle d'Interactive Brokers, relevée le 22.12.2026).
+    fxPct: 0.03,
     commission(market, value, _valueAccount, qty) {
       if (market === 'US') {
         const fee = Math.min(Math.max(0.005 * qty, 1), value * 0.01);
@@ -218,21 +217,11 @@ const SIMPLE: BrokerInfo = {
   source: '',
 };
 
-export const BROKER_IDS: BrokerId[] = ['yuh', 'swissquote', 'postfinance', 'ibkr', 'simple'];
-export const BROKER_LIST: BrokerInfo[] = BROKER_IDS.map((id) => {
-  if (id === 'simple') return SIMPLE;
-  const { commission: _c, fxPct: _f, fxMin: _m, ...info } = BROKERS[id];
+/** Les courtiers suisses et Interactive Brokers, avec leurs tarifs (« simple » n'est pas un vrai courtier). */
+export const BROKER_LIST: BrokerInfo[] = (['ibkr', 'yuh', 'swissquote', 'postfinance'] as const).map((id) => {
+  const { commission: _c, fxPct: _f, ...info } = BROKERS[id];
   return info;
 });
-
-export function brokerName(id: BrokerId): string {
-  return id === 'simple' ? 'simplifiés' : BROKERS[id].name;
-}
-
-/** Les cryptomonnaies s'achètent toujours par fractions ; sinon on suit le choix de l'utilisateur. */
-export function fractionalAllowed(_broker: BrokerId, symbol: string, userChoice: boolean): boolean {
-  return marketOf(symbol) === 'CRYPTO' || userChoice;
-}
 
 export interface CostInput {
   broker: BrokerId;
@@ -251,12 +240,14 @@ export interface CostInput {
   time?: number;
 }
 
+const percent = new Intl.NumberFormat('fr-CH', { maximumFractionDigits: 3 });
+const pct = (n: number) => `${percent.format(n)} %`;
+
 /** Tous les frais d'un ordre, convertis dans la devise du compte. */
 export function orderCosts(i: CostInput): { lines: CostLine[]; total: number } {
   const market = marketOf(i.symbol);
   const value = i.qty * i.price;
   const valueAccount = value * i.fxRate;
-  const pct = (n: number) => `${n.toLocaleString('fr-CH', { maximumFractionDigits: 3 })} %`;
   const lines: CostLine[] = [];
   const add = (kind: CostLine['kind'], label: string, amount: number, detail: string) => {
     if (amount > 0) lines.push({ kind, label, amount, detail });
@@ -281,7 +272,7 @@ export function orderCosts(i: CostInput): { lines: CostLine[]; total: number } {
 
   // 2. Change (si l'action n'est pas cotée dans la devise du compte)
   if (i.quoteCurrency !== i.accountCurrency) {
-    const fee = Math.max((valueAccount * b.fxPct) / 100, b.fxMin ? b.fxMin * (i.quoteCurrency === 'USD' ? i.fxRate : 1) : 0);
+    const fee = (valueAccount * b.fxPct) / 100;
     // À l'achat, la banque convertit la devise du compte vers celle de l'action ; à la vente, l'inverse.
     const [from, to] = i.side === 'BUY' ? [i.accountCurrency, i.quoteCurrency] : [i.quoteCurrency, i.accountCurrency];
     add('fx', `Change ${from} → ${to}`, fee, `${pct(b.fxPct)} du montant converti`);

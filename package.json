@@ -14,6 +14,7 @@
     "build": "vite build",
     "build:vercel": "vite build --mode vercel",
     "start": "tsx --disable-warning=ExperimentalWarning server/index.ts",
+    "backtest": "tsx scripts/backtest.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "tsx --disable-warning=ExperimentalWarning --test tests/*.test.ts"
   },
