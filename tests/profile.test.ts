@@ -68,7 +68,7 @@ describe('le calcul du profil', () => {
 
 describe("l'ouverture d'un compte", () => {
   const post = (body: unknown) =>
-    createApi({ repo: createSqliteRepo(':memory:'), adminPassword: async () => null }).request('/bots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    createApi({ repo: createSqliteRepo(':memory:') }).request('/bots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
   it('est impossible sans le formulaire complet', async () => {
     const without = await post({ name: 'Test', initialCapital: 10_000 });
@@ -77,5 +77,17 @@ describe("l'ouverture d'un compte", () => {
     const partial = await post({ name: 'Test', initialCapital: 10_000, answers: { horizon: 'gt5' } });
     assert.equal(partial.status, 400);
     assert.match(((await partial.json()) as { error: string }).error, /manque des réponses/);
+  });
+
+  it('se fait sans mot de passe, mais pas plus de 20 fois', async () => {
+    const repo = createSqliteRepo(':memory:');
+    const api = createApi({ repo });
+    const bot = { name: 'Test', initialCapital: 10_000, symbols: [], strategy: 'momentum' as const, params: {}, positionSizePct: 12.5, stopLossPct: 8, takeProfitPct: 0, feePct: 0, allowFractional: true, currency: 'CHF', broker: 'ibkr' as const, maxLossPct: 20 };
+    const ids: number[] = [];
+    for (let i = 0; i < 20; i++) ids.push(await repo.insertBot(bot, {}, {}, Date.now()));
+    const full = await api.request('/bots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Test', initialCapital: 10_000, answers: BOLD }) });
+    assert.equal(full.status, 409);
+    assert.equal((await api.request(`/bots/${ids[0]}`, { method: 'DELETE' })).status, 204);
+    assert.equal((await repo.listBots()).length, 19);
   });
 });

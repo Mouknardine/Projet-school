@@ -139,7 +139,7 @@ export function Sheet({ title: heading, onClose, children, footer }: { title: Re
     const dialog = ref.current!;
     dialog.showModal();
     // Le titre reçoit le focus : il est annoncé, et aucun bouton n'est entouré à l'ouverture.
-    (dialog.querySelector<HTMLElement>('[data-focus]') ?? title.current!).focus();
+    title.current!.focus();
     // La page derrière ne défile plus, et ne bouge pas quand sa barre de défilement disparaît.
     const { style } = document.body;
     const { overflow, paddingRight } = style;

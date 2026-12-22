@@ -11,7 +11,7 @@ import { createPostgresRepo } from '../../../server/db-postgres.ts';
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 6, idle_timeout: 20, onnotice: () => {} });
 const repo = createPostgresRepo(sql);
 
-// Réglages stockés dans la table app_settings (mot de passe administrateur, secret du planificateur).
+// Réglages stockés dans la table app_settings (secret du planificateur).
 const cache = new Map<string, { at: number; value: string | null }>();
 async function setting(key: string): Promise<string | null> {
   const hit = cache.get(key);
@@ -27,7 +27,6 @@ app.route(
   '/api',
   createApi({
     repo,
-    adminPassword: async () => Deno.env.get('ADMIN_PASSWORD') || (await setting('admin_password')),
     cronSecret: () => setting('cron_secret'),
     llm: llmConfig(),
   }),

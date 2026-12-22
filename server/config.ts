@@ -25,8 +25,6 @@ export const config = {
   port: Number(env('PORT') ?? 3001),
   /** Fréquence d'analyse du marché par le bot, en secondes. */
   tickSeconds: Math.max(15, Number(env('TICK_SECONDS') ?? 60)),
-  /** Si défini, ce mot de passe est demandé pour créer, modifier ou supprimer un bot. */
-  adminPassword: env('ADMIN_PASSWORD') ?? '',
   /** Base SQLite locale (utilisée si DATABASE_URL n'est pas défini). */
   dbPath: env('DB_PATH') ?? 'data/tradebot.db',
   /** Adresse d'une base Postgres (optionnel) : postgres://utilisateur:motdepasse@hôte:5432/base */

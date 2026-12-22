@@ -6,7 +6,7 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
 import { computeProfile, isComplete, PROFILES, profileParams, type Answers, type ProfileResult } from '../shared/profile.ts';
-import type { AppConfig, Bot, BotDetail, BotListItem, ChartRange, EquityPoint, LogLevel, MarketOverview, NewsOverview, StockDetail } from '../shared/types.ts';
+import type { Bot, BotDetail, BotListItem, ChartRange, EquityPoint, LogLevel, MarketOverview, NewsOverview, StockDetail } from '../shared/types.ts';
 import { stockOf, UNIVERSE } from '../shared/universe.ts';
 import { fxRate, fxSymbol, getChart, getQuotes, MarketDataError } from './market/yahoo.ts';
 import { activeNotes, analyseNews, runEveningAnalysis } from './news/analysis.ts';
@@ -32,8 +32,6 @@ export class HttpError extends Error {
 
 export interface AppDeps {
   repo: Repo;
-  /** Mot de passe administrateur attendu (null = aucun mot de passe, tout le monde peut modifier). */
-  adminPassword: () => Promise<string | null>;
   /** Secret attendu par les routes appelées par le planificateur du cloud (null = routes désactivées). */
   cronSecret?: () => Promise<string | null>;
   /** Accès au modèle de langage qui note les news (null = analyse des news désactivée). */
@@ -100,6 +98,8 @@ const sameSecret = (given: string, expected: string) => crypto.timingSafeEqual(s
 const round = (n: number, digits = 2) => Number(n.toFixed(digits));
 
 const DAY_MS = 86_400_000;
+/** Sans mot de passe, tout le monde peut ouvrir un compte : ce plafond limite le travail du serveur et le prix de l'analyse du soir. */
+const MAX_ACCOUNTS = 20;
 /** Nombre de points envoyés pour une courbe du compte. */
 const CURVE_POINTS = 400;
 const CHART_RANGES: ChartRange[] = ['1d', '5d', '1mo', '6mo', '1y'];
@@ -115,16 +115,10 @@ export function createApi(deps: AppDeps): Hono {
     cors({
       origin: '*',
       allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'x-admin-password', 'Authorization', 'apikey', 'x-client-info'],
+      allowHeaders: ['Content-Type', 'Authorization', 'apikey', 'x-client-info'],
     }),
   );
 
-  /** Si un mot de passe administrateur est configuré, il est exigé pour toute modification. */
-  const requireAdmin: MiddlewareHandler = async (c, next) => {
-    const expected = await deps.adminPassword();
-    if (!expected || sameSecret(c.req.header('x-admin-password') ?? '', expected)) return next();
-    return c.json({ error: 'Mot de passe administrateur requis ou incorrect.', authRequired: true }, 401);
-  };
   const requireCron: MiddlewareHandler = async (c, next) => {
     const expected = deps.cronSecret ? await deps.cronSecret() : null;
     if (expected && sameSecret(c.req.header('x-cron-secret') ?? '', expected)) return next();
@@ -177,9 +171,6 @@ export function createApi(deps: AppDeps): Hono {
     }
     await tickBot(repo, bot.id);
   };
-
-  api.get('/config', async (c) => c.json({ authRequired: !!(await deps.adminPassword()) } satisfies AppConfig));
-  api.post('/auth/check', requireAdmin, (c) => c.json({ ok: true }));
 
   // --- Le marché -----------------------------------------------------------
 
@@ -245,9 +236,10 @@ export function createApi(deps: AppDeps): Hono {
   });
 
   /** Ouvre un compte. Le formulaire est obligatoire : c'est lui qui règle le bot. */
-  api.post('/bots', requireAdmin, async (c) => {
+  api.post('/bots', async (c) => {
     const input = await parseBody(c, createBotSchema);
     const profile = profileFrom(input.answers);
+    if ((await repo.listBots()).length >= MAX_ACCOUNTS) throw new HttpError(409, `Il y a déjà ${MAX_ACCOUNTS} comptes. Supprimez-en un pour en ouvrir un nouveau.`);
     const quotes = await getQuotes([MARKET_INDEX, fxSymbol('USD', CURRENCY)]);
     const index = quotes.get(MARKET_INDEX);
     const fx = fxRate(quotes, 'USD', CURRENCY);
@@ -279,7 +271,7 @@ export function createApi(deps: AppDeps): Hono {
 
   api.get('/bots/:id', async (c) => c.json(await botDetail((await loadBot(c)).id)));
 
-  api.patch('/bots/:id', requireAdmin, async (c) => {
+  api.patch('/bots/:id', async (c) => {
     const bot = await loadBot(c);
     const { status, name, answers } = await parseBody(c, patchBotSchema);
     if (name) await repo.setBotName(bot.id, name);
@@ -305,13 +297,13 @@ export function createApi(deps: AppDeps): Hono {
     return c.json(await botDetail(bot.id));
   });
 
-  api.delete('/bots/:id', requireAdmin, async (c) => {
+  api.delete('/bots/:id', async (c) => {
     await repo.deleteBot((await loadBot(c)).id);
     return c.body(null, 204);
   });
 
   /** Vente à la main d'une position, au cours actuel (uniquement si sa bourse est ouverte). */
-  api.post('/bots/:id/positions/:symbol/close', requireAdmin, async (c) => {
+  api.post('/bots/:id/positions/:symbol/close', async (c) => {
     const bot = await loadBot(c);
     const symbol = c.req.param('symbol')!;
     const position = await repo.getPosition(bot.id, symbol);
@@ -445,8 +437,8 @@ export function createApi(deps: AppDeps): Hono {
     );
   });
 
-  /** Essai à blanc : lit les vraies news des actions prévues et demande de vraies notes, sans rien enregistrer. */
-  api.post('/news/test', requireAdmin, async (c) => {
+  /** Essai à blanc : lit les vraies news des actions prévues et demande de vraies notes, sans rien enregistrer. Chaque appel est payant : la route demande le secret du planificateur. */
+  api.post('/news/test', requireCron, async (c) => {
     if (!deps.llm) throw new HttpError(409, "L'analyse des news n'est pas branchée : il manque la clé d'Infomaniak (INFOMANIAK_API_TOKEN).");
     const now = Date.now();
     const symbols = await symbolsToRead(repo, now);
