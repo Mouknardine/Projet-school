@@ -131,6 +131,14 @@ describe('news : question et réponse', () => {
     assert.throws(() => parseNotes('{"notes":"non"}', ['XOM'], news), /forme demandée/);
   });
 
+  it('refuse une note sans vraie raison', () => {
+    // Vu au premier essai avec le vrai modèle : la raison d'AMD était juste « positive ».
+    const [amd, xom] = parseNotes('{"notes":[{"symbole":"AMD","raison":"positive","note":"positive"},{"symbole":"XOM","raison":"","note":"négative"}]}', ['AMD', 'XOM'], []);
+    assert.equal(amd.rating, 'neutral');
+    assert.match(amd.reason, /sans expliquer/);
+    assert.equal(xom.rating, 'neutral');
+  });
+
   it("calcule le prix d'un appel", () => {
     assert.ok(Math.abs(costChf(LLM.model, 10_000, 1000)! - 0.00275) < 1e-12);
     assert.equal(costChf('modele/inconnu', 1, 1), null);
