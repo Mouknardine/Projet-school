@@ -2,8 +2,9 @@
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { BotDetail, BotListItem } from '../../../shared/types.ts';
-import { api, storage } from './api.ts';
+import { api } from './api.ts';
 import { useQuery } from './query.ts';
+import { storage } from './storage.ts';
 
 const KEY = 'tradebot.account';
 

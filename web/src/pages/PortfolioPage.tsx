@@ -106,13 +106,14 @@ function PlanSection({ detail, onOpen }: { detail: BotDetail; onOpen: (symbol: s
   const { plan, planDraft, bot } = detail;
   if (!plan || bot.strategy !== 'momentum') return null;
   const picks = plan.picks.filter((p) => p.status !== 'bought');
+  const free = planDraft ? plan.free : Math.max(0, plan.slots - detail.positions.length);
   const day = dayName(plan.day);
   const today = plan.day === swissDay(Date.now());
   return (
-    <Section title={`Achats prévus ${day}`} aside={plan.free > 0 && `${plan.free} place${plan.free > 1 ? 's' : ''} libre${plan.free > 1 ? 's' : ''}`}>
+    <Section title={`Achats prévus ${day}`} aside={free > 0 && `${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''}`}>
       {picks.length === 0 ? (
         <Empty>
-          {plan.free === 0
+          {plan.free === 0 && !plan.picks.length
             ? 'Toutes les places sont prises. Le bot attend de vendre avant de racheter.'
             : plan.picks.length > 0
               ? "Tout est acheté. Le prochain tri des actions se fait ce soir à 22\u00a0h\u00a010."

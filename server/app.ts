@@ -123,13 +123,13 @@ export function createApi(deps: AppDeps): Hono {
 
   const botDetail = async (id: number): Promise<BotDetail> => {
     const now = Date.now();
-    const bot = (await repo.getBot(id))!;
-    const state = await repo.getBotState(id);
-    const { plan, draft } = await visiblePlan(repo, bot, state, now);
+    const [found, state] = await Promise.all([repo.getBot(id), repo.getBotState(id)]);
+    const bot = found!;
+    const [{ plan, draft }, summary, positions] = await Promise.all([visiblePlan(repo, bot, state, now), computeSummary(repo, bot, now), positionsView(repo, bot, state, now)]);
     return {
       bot,
-      summary: await computeSummary(repo, bot, now),
-      positions: await positionsView(repo, bot, state, now),
+      summary,
+      positions,
       plan,
       planDraft: draft,
       lossFloor: bot.maxLossPct > 0 ? (state.floorBase ?? bot.initialCapital) * (1 - bot.maxLossPct / 100) : null,
@@ -198,8 +198,7 @@ export function createApi(deps: AppDeps): Hono {
   // --- Les comptes ---------------------------------------------------------
 
   api.get('/bots', async (c) => {
-    const items: BotListItem[] = [];
-    for (const bot of await repo.listBots()) items.push({ bot, summary: await computeSummary(repo, bot) });
+    const items: BotListItem[] = await Promise.all((await repo.listBots()).map(async (bot) => ({ bot, summary: await computeSummary(repo, bot) })));
     return c.json(items);
   });
 

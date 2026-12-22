@@ -140,15 +140,15 @@ export function StockSheet({ symbol, onClose }: { symbol: string; onClose: () =>
               <span className="h-0.5 w-4 rounded bg-ink-2" aria-hidden /> Moyenne de 50 jours
             </span>
           )}
-          {trades.length > 0 && (
-            <>
-              <span className="flex items-center gap-1.5">
-                <ArrowUp className="size-3.5 text-ink" strokeWidth={3} aria-hidden /> Achat du bot
-              </span>
-              <span className="flex items-center gap-1.5">
-                <ArrowDown className="size-3.5 text-ink" strokeWidth={3} aria-hidden /> Vente du bot
-              </span>
-            </>
+          {trades.some((t) => t.side === 'BUY') && (
+            <span className="flex items-center gap-1.5">
+              <ArrowUp className="size-3.5 text-ink" strokeWidth={3} aria-hidden /> Achat du bot
+            </span>
+          )}
+          {trades.some((t) => t.side === 'SELL') && (
+            <span className="flex items-center gap-1.5">
+              <ArrowDown className="size-3.5 text-ink" strokeWidth={3} aria-hidden /> Vente du bot
+            </span>
           )}
         </p>
       )}

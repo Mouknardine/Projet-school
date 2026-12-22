@@ -40,12 +40,17 @@ export function startOfDay(now: number): number {
 }
 
 export async function computeSummary(repo: Repo, bot: Bot, now = Date.now()): Promise<BotSummary> {
-  const positionsValue = (await repo.getPositions(bot.id)).reduce((a, p) => a + p.qty * (p.lastPrice ?? p.entryPrice) * p.lastFx, 0);
+  // Toutes les lectures partent ensemble : la réponse n'attend que la plus lente.
+  const [held, totals, history, before, maxDrawdownPct] = await Promise.all([
+    repo.getPositions(bot.id),
+    repo.tradeTotals(bot.id),
+    repo.listEquity(bot.id, bot.createdAt, now, 1000),
+    repo.lastEquity(bot.id, startOfDay(now)),
+    repo.maxDrawdown(bot.id, bot.initialCapital),
+  ]);
+  const positionsValue = held.reduce((a, p) => a + p.qty * (p.lastPrice ?? p.entryPrice) * p.lastFx, 0);
   const equity = bot.cash + positionsValue;
   const pnl = equity - bot.initialCapital;
-  const totals = await repo.tradeTotals(bot.id);
-  const history = await repo.listEquity(bot.id, bot.createdAt, now, 1000);
-  const before = await repo.lastEquity(bot.id, startOfDay(now));
   const dayBase = before?.equity ?? bot.initialCapital;
   const benchmark = history[history.length - 1]?.benchmark ?? null;
 
@@ -64,7 +69,7 @@ export async function computeSummary(repo: Repo, bot: Bot, now = Date.now()): Pr
     winRate: totals.closed ? (totals.wins / totals.closed) * 100 : null,
     avgWinPct: totals.avgWinPct,
     avgLossPct: totals.avgLossPct,
-    maxDrawdownPct: await repo.maxDrawdown(bot.id, bot.initialCapital),
+    maxDrawdownPct,
     volatilityPct: yearlyVolatilityPct(history),
   };
 }

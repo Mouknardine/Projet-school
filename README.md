@@ -1,68 +1,23 @@
-# TradeBot — bot de trading algorithmique (TIP)
+# TradeBot — bot de trading (TIP)
 
-Application web qui fait tourner un ou plusieurs **bots de trading** sur les **cours réels** du marché (actions américaines, suisses,
-européennes, ETF, cryptos), avec un **capital fictif** choisi au départ. C'est du *paper trading* : les ordres sont simulés, aucun
-argent réel n'est engagé.
+Application web qui fait tourner un **bot de trading à court terme** sur les **cours réels** de 423 actions connues (États-Unis,
+Suisse, Europe), avec un **capital fictif**. C'est du *paper trading* : les ordres sont simulés, aucun argent réel n'est engagé.
 
 Projet réalisé dans le cadre du TIP « Le trading algorithmique et l'intelligence artificielle en bourse ».
 
-**La question du projet : peut-on faire trader un robot, sans prendre soi-même aucune décision ?** La personne, qui n'y connaît
-rien, répond seulement à un questionnaire. Le bot fait tout le reste : il choisit les valeurs, ouvre et ferme les positions (achats et
-ventes) en suivant la tendance, et protège le capital selon le risque accepté.
+Le site : <https://projet-school-one.vercel.app>
 
-## Fonctionnalités
+## Ce que fait l'application
 
-- **Questionnaire d'investisseur** (une question par écran, pensé pour le téléphone) : horizon, part de l'épargne, réserve de
-  secours, objectif, réaction à une baisse, perte maximale acceptée, expérience, deux questions de connaissances (avec la bonne
-  réponse expliquée), préférences (Suisse, monde, tech, cryptos), entreprises favorites, montant, devise et banque.
-- **Profil de risque** en 5 niveaux (très prudent → audacieux), calculé comme dans les banques suisses (LSFin) : capacité de risque,
-  tolérance au risque et connaissances ; le plus prudent des trois l'emporte. Les réponses contradictoires sont signalées.
-- **Choix des actions par le bot** : il mesure la volatilité sur un an d'une soixantaine de placements (actions suisses, américaines,
-  européennes, fonds, obligations, or, cryptos) et remplit chaque « case » du profil (très calme, calme, moyen, agité…) avec le
-  placement au meilleur rapport gain / risque, sans plus de deux placements par secteur. Les favoris de la personne sont ajoutés.
-- **Réglages automatiques** selon le profil : placements choisis, réserve de liquidités et **limite de perte globale** (si le
-  placement baisse plus que la perte acceptée, le bot vend tout et se met en pause). Les profils prudents ne prennent que des
-  placements dans la monnaie du compte (pas de risque ni de frais de change) ; pour tous, le risque est mesuré dans cette monnaie.
-  Le bot **trade** : il suit la tendance (il ouvre une position quand le prix passe au-dessus de sa moyenne sur 100 jours de bourse,
-  la clôture quand il passe plus de 10 % en dessous). Nos tests honnêtes (choix en novembre 2022 avec les seuls cours d'avant, rejoué
-  jusqu'en novembre 2026, frais réels de Yuh, 10 000 CHF) montrent que trader rapporte **moins** que garder ses actions, à tous les
-  niveaux de risque (profil équilibré : +28 % en gardant, +17 % en suivant la tendance, frais 111 vs 565 CHF) ; une stratégie plus
-  nerveuse (score de plusieurs indicateurs, ~100 ordres en 4 ans) perd de l'argent. La simulation avant le lancement affiche cette
-  comparaison. Résultats détaillés dans la page « Comprendre ».
-- **Simulation honnête avant de lancer** : le bot se place il y a 2 ans, choisit ses placements avec les seuls cours connus à
-  cette date, puis on rejoue ce qui s'est réellement passé ensuite, frais compris. Aucune information du futur n'est utilisée.
-- **Page d'un placement, pour débutants** : la valeur de l'argent (courbe avec la mise de départ, la limite de perte et chaque
-  achat ou vente) ; la chronologie de tout ce que le bot a fait, jour par jour, et de ce qu'il va faire (achats à l'ouverture d'une
-  bourse, surveillance de la limite de perte) ; chaque placement avec son graphique (date et prix d'achat, zone de gain ou de
-  perte) ; **comment le bot a choisi** (les trois notes du profil, la carte agitation / gain de tous les placements analysés, le
-  classement de chaque case du profil, la répartition de l'argent) ; et les seules situations où il revend.
-- **Mode expert** (depuis la page « Comprendre ») : créer un bot à la main et tester toutes les stratégies sur le passé.
+- **Portefeuille** : la valeur du compte et sa courbe à côté du S&P 500, les positions avec leur durée et leur stop, les achats prévus.
+- **Marché** : les 423 actions dans l'ordre où le bot les classe. Chaque action a sa fiche : graphique en chandeliers, conditions
+  d'achat remplies ou non, note des news, ordres du bot.
+- **Journal** : tous les ordres avec leur raison et le détail des frais, toutes les décisions, les notes de l'IA chaque soir, les
+  chiffres clés (ventes gagnantes, gain et perte moyens, plus grosse baisse, volatilité, frais) et des fichiers pour Excel.
+- **Méthode** : la règle en quatre étapes, son résultat sur le passé (2018 à 2026) et ce que coûtent les ordres selon la banque.
+- **Comptes** : ouvrir un compte demande un nom, un capital et une perte maximale. On peut mettre le bot en pause ou vendre soi-même.
 
-- **Création de bots** : capital de départ et devise du compte (CHF, EUR ou USD), banque dont le bot paie les tarifs, actions suivies
-  (recherche par nom ou listes prêtes : Tech US, SMI, Europe, crypto… ; on peut mélanger les bourses), stratégie et ses paramètres,
-  unité de temps des bougies (5 min → 1 jour), gestion du risque (taille de position, stop-loss, take-profit, fractions d'actions).
-- **Frais réels** : chaque ordre paie ce qu'il coûterait vraiment à un investisseur suisse, ligne par ligne :
-  - le courtage selon le barème de la banque choisie (Yuh, Swissquote, PostFinance ou Interactive Brokers) ;
-  - le change au vrai taux du moment (Yahoo Finance), avec la marge de la banque ;
-  - le droit de timbre fédéral (0,075 % / 0,15 %, seulement chez une banque suisse) ;
-  - les taxes étrangères : taxe française de 0,4 %, droit de timbre britannique de 0,5 %, frais SEC/FINRA américains.
-
-  Un mode « frais simplifiés » (un pourcentage fixe) reste disponible. Tarifs relevés le 12.10.2026 (sources dans
-  `server/trading/costs.ts`).
-- **Bot en direct** : toutes les 60 secondes, il récupère les cours réels (Yahoo Finance), calcule ses indicateurs et passe des ordres
-  simulés pendant les heures d'ouverture de la bourse.
-- **Analyse des news par une IA** : chaque soir après 22 h 30 (heure suisse), un modèle de langage hébergé chez Infomaniak lit les
-  news du jour et donne à chaque valeur suivie une note (négative, neutre ou positive) avec sa raison. Une note négative bloque
-  l'achat le lendemain. Le modèle ne peut ni acheter ni vendre. Détails plus bas.
-- **Dashboard** : valeur du portefeuille, performance, comparaison avec le *Buy & Hold*, liquidités, drawdown maximal, positions ouvertes
-  avec gain/perte latent, graphique en chandeliers avec les indicateurs et les achats/ventes du bot.
-- **Historique complet des trades** : date, prix, quantité, frais, résultat, et **la raison de chaque décision**
-  (ex. « RSI à 27.4 < 30 : titre survendu »). Export CSV pour Excel.
-- **Journal du bot** : chaque analyse, signal, ordre, ouverture/fermeture de marché.
-- **Backtest** : rejoue une stratégie sur jusqu'à 10 ans d'historique réel et calcule rendement, drawdown, ratio de Sharpe,
-  taux de réussite, profit factor… comparés au Buy & Hold.
-- **Page « Comment ça marche »** : explication de l'algorithme, des indicateurs (avec formules) et des limites.
-- Pause / reprise, analyse immédiate, vente manuelle d'une position, réinitialisation.
+Le site s'installe sur le téléphone comme une application (manifeste web).
 
 ## Démarrage rapide
 
@@ -90,44 +45,43 @@ npm start          # serveur + dashboard sur http://localhost:3001
 
 ```mermaid
 flowchart LR
-    A[Données de marché<br/>Yahoo Finance] --> B[Indicateurs<br/>MM, RSI, MACD, Bollinger]
-    B --> C{Signal de la stratégie}
-    C -- ACHAT --> D[Gestion du risque<br/>taille, cash, frais]
-    C -- VENTE --> D
-    C -- ATTENTE --> F
-    D --> E[Ordre simulé<br/>au cours actuel]
-    E --> F[Historique + journal<br/>courbe de performance]
-    F -. toutes les 60 s .-> A
+    A[22 h 10<br/>tri des 423 actions] --> B[22 h 30<br/>l'IA note les news]
+    B --> C[À l'ouverture<br/>achats]
+    C --> D[Chaque minute<br/>stop et durée]
+    D --> A
 ```
 
-À chaque cycle (« tick »), pour chaque action suivie :
+La règle s'appelle « Force du moment ». Elle est dans `server/trading/rule.ts`, et la même sert en direct et dans le test sur le passé.
 
-1. **Données** : le bot télécharge les dernières bougies et le cours actuel.
-2. **Stop-loss / take-profit** : si une position est ouverte et que le cours a franchi un seuil, elle est vendue immédiatement.
-3. **Signal** : uniquement quand une nouvelle bougie vient de se **clôturer** (une bougie en cours peut encore changer), la stratégie
-   calcule ses indicateurs et renvoie ACHAT, VENTE ou ATTENTE, avec une explication.
-4. **Exécution** : l'ordre est simulé au cours actuel, converti dans la devise du compte au taux de change du moment. Un achat investit
-   *x %* de la valeur du portefeuille (sans dépasser le cash), tous frais compris (courtage, change, droit de timbre, taxes). Une vente
-   solde toute la position et calcule le gain/perte réalisé, frais d'achat et de vente inclus.
-5. **Suivi** : la valeur du portefeuille est enregistrée et comparée au **Buy & Hold** (les mêmes actions achetées à parts égales au
-   lancement du bot).
+1. **Le tri du soir.** Après la fermeture de New York, le bot prend la clôture de chaque action. Il garde celles qui montent : cours
+   plus haut qu'il y a 126 jours de bourse (6 mois), au-dessus de sa moyenne de 50 jours et de sa moyenne de 10 jours. Il les classe
+   de la plus forte hausse sur 6 mois à la plus faible.
+2. **Les achats.** Le lendemain, dès que la bourse de l'action ouvre, il remplit ses places libres avec les premières du classement :
+   8 places de même taille, 2 actions au plus par secteur, et 5 jours d'attente avant de racheter une action vendue. Une note
+   « négative » de l'IA bloque l'achat, et la suivante du classement prend la place.
+3. **Le marché.** Quand le S&P 500 est sous sa moyenne de 100 jours, le bot se limite à 4 places. Le reste est gardé en liquidités.
+4. **Les ventes.** Une action qui perd 8 % est vendue tout de suite. Les autres sont vendues après 10 jours de bourse.
+5. **La protection.** Si le compte perd plus que la limite choisie à l'ouverture, le bot vend tout et se met en pause.
 
-Les ordres ne sont passés que pendant les heures d'ouverture de la bourse de chaque action. Un bot en pause continue de suivre les cours
-(la valeur du portefeuille évolue) mais ne passe aucun ordre.
+Chaque ordre paie ses vrais frais (barème d'Interactive Brokers) : courtage, change au taux du moment, taxe française, frais SEC et FINRA.
+Les barèmes de Yuh, Swissquote et PostFinance servent à la comparaison. Tarifs relevés le 12.10.2026, sources dans
+`server/trading/costs.ts`.
+
+Les comptes ouverts avec l'ancienne version (« Anciens placements ») sont conservés : ils gardent leurs actions, avec leur limite de perte.
 
 ### L'analyse des news (Infomaniak)
 
-Un seul appel par soir, pour toutes les valeurs des bots qui tournent :
+Un seul appel par soir, pour les actions en portefeuille et celles que le bot pourrait acheter le lendemain :
 
 1. Le serveur lit les flux RSS de Yahoo Finance : l'actualité générale et un flux par valeur, sur 24 heures (48 le dimanche soir,
    pour que les news du week-end comptent le lundi). Yahoo n'a pas de news pour la plupart des fonds suisses : ils sont notés
    d'après l'actualité générale.
 2. Il envoie le tout au modèle, qui répond avec une note et une raison par valeur. Une valeur oubliée compte comme neutre.
-3. Le lendemain, un signal d'achat sur une valeur notée « négative » est ignoré et le journal dit pourquoi. La note est aussi
-   ajoutée à l'explication de chaque achat. Le jour suivant, c'est la nouvelle note qui compte.
+3. Le lendemain, l'achat d'une action notée « négative » est bloqué et le journal dit pourquoi. Le jour suivant, c'est la nouvelle
+   note qui compte. Une note ne fait jamais vendre.
 
 Si l'analyse échoue, elle est retentée (trois essais au maximum par soir). Si elle échoue quand même, aucun achat n'est bloqué. Le
-backtest n'utilise pas les news : sur le passé, le modèle pourrait déjà connaître la suite.
+test sur le passé n'utilise pas les news : sur le passé, le modèle pourrait déjà connaître la suite.
 
 Tout est gardé dans la table `news_analyses` : les news, la question exacte, la réponse brute, les notes, le nombre de tokens et le
 prix. Les fichiers `/api/news.csv` et `/api/bots/:id/logs.csv` servent d'annexes.
@@ -135,54 +89,47 @@ prix. Les fichiers `/api/news.csv` et `/api/bots/:id/logs.csv` servent d'annexes
 **Prix** : avec 13 valeurs, un soir représente environ 6 500 tokens envoyés et 900 reçus, soit moins de 1 centime avec tous les
 modèles proposés (environ 0,8 centime avec le modèle par défaut, `Qwen/Qwen3.5-397B-A17B-FP8`).
 
-### Stratégies disponibles
+### Le test sur le passé
 
-| Stratégie | Type | Achat | Vente |
-|---|---|---|---|
-| Suivre la tendance (utilisée par le questionnaire) | suivi de tendance | clôture au-dessus de sa moyenne mobile | clôture à plus de x % sous la moyenne (marge anti-allers-retours) |
-| Croisement de moyennes mobiles | suivi de tendance | MM courte croise MM longue vers le haut | croisement vers le bas |
-| RSI | retour à la moyenne | RSI < 30 (survendu) | RSI > 70 (suracheté) |
-| MACD | momentum | MACD croise sa ligne de signal vers le haut | croisement vers le bas |
-| Bandes de Bollinger | statistique | clôture sous la bande basse (moyenne − 2σ) | retour à la moyenne |
-| Score multi-indicateurs | modèle de décision | tendance + RSI + MACD votent, score ≥ +2 | score ≤ −2 |
-| Buy & Hold | référence passive | achat au départ | jamais |
+`npm run backtest` rejoue la règle sur les cours de 2018 à aujourd'hui, frais compris, et écrit le résultat affiché dans la page
+Méthode (`web/src/data/backtest.json`). Le bot décide avec la clôture d'un jour et achète à l'ouverture du suivant. Chaque résultat est la
+médiane de 10 dates de départ. Les cours sont gardés dans `data/history` (`npm run backtest -- --fresh` les télécharge à nouveau).
 
-Tous les paramètres (périodes, seuils) sont réglables à la création du bot.
+Au 22.12.2026, la règle donne +18,2 % par an avec Interactive Brokers, contre +10,3 % pour le S&P 500 en francs. À lire avec prudence :
 
-### Backtest
-
-Le backtest utilise **exactement les mêmes stratégies et règles de calcul** que le bot en direct, sur l'historique réel : le signal est
-calculé à la clôture d'une bougie et l'ordre est exécuté à l'ouverture de la bougie suivante ; le stop-loss et le take-profit sont
-vérifiés avec le plus haut et le plus bas de chaque bougie (si les deux sont touchés, on suppose le pire cas).
+- l'essentiel vient de deux années (2020 et 2024) ; sans les 20 meilleures ventes, il reste +5,9 % par an ;
+- la liste d'actions est celle d'aujourd'hui, donc avec des entreprises qui ont réussi depuis (biais du survivant) ;
+- le compte aurait perdu jusqu'à 33 % depuis son sommet ;
+- avec les tarifs de Yuh, Swissquote ou PostFinance, la même règle perd de l'argent chaque année.
 
 ## Architecture
 
 ```
 server/                      Serveur (TypeScript), fonctionne sous Node.js et sous Deno
   app.ts                     routes de l'API REST (/api/...), écrites avec Hono
-  index.ts                   point d'entrée local (Node.js) : API + dashboard + planificateur
+  index.ts                   point d'entrée local (Node.js) : API + site + planificateur
   repo.ts                    interface d'accès aux données
   db-sqlite.ts               base SQLite (par défaut en local)
-  db-postgres.ts             base Postgres (en ligne, ex. Supabase)
+  db-postgres.ts             base Postgres (en ligne, Supabase)
   config.ts                  configuration (variables d'environnement)
-  market/yahoo.ts            récupération des cours (Yahoo Finance) + cache
-  market/fx.ts               taux de change (Yahoo Finance)
-  market/risk.ts             volatilité et rendement sur un an (choix des actions selon le profil)
+  time.ts                    calendrier et heure suisses
+  market/yahoo.ts            cours, taux de change et graphiques (Yahoo Finance)
   news/feeds.ts              lecture des news (flux RSS de Yahoo Finance)
   news/infomaniak.ts         appel au modèle de langage hébergé chez Infomaniak, et ses tarifs
   news/analysis.ts           l'analyse du soir : question, notes, et leur effet le lendemain
-  trading/indicators.ts      SMA, EMA, RSI, MACD, Bollinger
-  trading/strategies.ts      les 7 stratégies et leurs explications
-  trading/costs.ts           frais réels d'un ordre : courtage des banques, change, droit de timbre, taxes étrangères
-  trading/portfolio.ts       taille des ordres, résultat d'une vente
-  trading/engine.ts          le bot en direct
-  trading/backtest.ts        le backtest
-  trading/stats.ts           drawdown, volatilité, Sharpe, taux de réussite
-  trading/summary.ts         chiffres clés du dashboard
-shared/types.ts              types communs serveur / dashboard
-shared/profile.ts            questionnaire, calcul du profil, choix des actions, réglages du bot par profil
+  trading/rule.ts            la règle : mesures, classement, choix, raisons
+  trading/scan.ts            le tri du soir
+  trading/engine.ts          le bot en direct : plan du jour, achats, ventes, protection
+  trading/replay.ts          la même règle rejouée sur le passé
+  trading/costs.ts           frais réels d'un ordre
+  trading/portfolio.ts       taille des ordres, stop, résultat d'une vente
+  trading/stats.ts           volatilité et baisse maximale
+  trading/summary.ts         chiffres clés du compte
+shared/universe.ts           les 423 actions : nom, secteur, bourse
+shared/types.ts              types communs au serveur et au site
+scripts/backtest.ts          lance le test sur le passé
 supabase/                    version en ligne : fonction « api » (Deno), schéma SQL, planificateur
-web/                         Dashboard React (Vite + Tailwind CSS + TradingView Lightweight Charts)
+web/                         le site (React, Vite, Tailwind CSS, TradingView Lightweight Charts)
 tests/                       tests automatiques (npm test)
 ```
 
@@ -193,28 +140,21 @@ En ligne, elles sont dans la base Postgres de Supabase.
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| GET | `/api/bots` | liste des bots et leurs chiffres clés |
-| POST | `/api/bots` | créer un bot |
-| GET | `/api/bots/:id` | détail : résumé, positions, actions suivies |
-| PATCH | `/api/bots/:id` | pause / reprise, renommer |
-| POST | `/api/bots/:id/tick` | lancer une analyse immédiatement |
-| POST | `/api/bots/:id/reset` | réinitialiser au capital de départ |
+| GET | `/api/market` | les 423 actions : cours, variation du jour, force, rang, note des news |
+| GET | `/api/stocks/:symbol?range=` | une action : bougies (`1d`, `5d`, `1mo`, `6mo`, `1y`), moyenne de 50 jours, mesures, note |
+| GET | `/api/bots` | les comptes et leurs chiffres clés |
+| POST | `/api/bots` | ouvrir un compte : `{"name", "initialCapital", "maxLossPct"}` |
+| GET | `/api/bots/:id` | un compte : résumé, positions, achats prévus |
+| PATCH | `/api/bots/:id` | pause, reprise, nouveau nom |
 | DELETE | `/api/bots/:id` | supprimer |
-| POST | `/api/bots/:id/positions/:symbol/close` | vendre une position manuellement |
-| GET | `/api/bots/:id/trades` · `/trades.csv` | historique des trades (JSON ou CSV) |
-| GET | `/api/bots/:id/equity` | évolution de la valeur du portefeuille |
-| GET | `/api/bots/:id/logs` · `/logs.csv` | journal du bot (JSON, ou CSV complet) |
-| GET | `/api/news?limit=` · `/api/news.csv` | analyses des news : articles lus, notes et raisons |
-| POST | `/api/news/test` | essai à blanc de l'analyse des news : `{"symbols": ["NESN.SW"]}`, avec `"model"` en plus pour comparer un autre modèle ; rien n’est enregistré |
-| GET | `/api/bots/:id/chart?symbol=` | bougies + indicateurs + trades d'une action |
-| GET | `/api/bots/:id/selection` | comment un placement du questionnaire a choisi : tout ce que le bot a mesuré au moment du choix |
-| POST | `/api/backtest` | lancer un backtest |
-| GET | `/api/market/search?q=` | rechercher une action |
-| GET | `/api/profile/assets?level=&region=&crypto=&favorites=&currency=` | placements choisis par le bot pour un profil (volatilité mesurée sur un an, dans la monnaie du compte) |
-| POST | `/api/profile/simulate` | simulation honnête d'un profil : choix des placements avec les seuls cours connus à la date de départ |
-| GET | `/api/costs/preview?broker=&currency=&amount=&symbols=` | frais réels d'un achat puis d'une revente, aux cours actuels |
-| POST | `/api/cron/tick` | analyse de tous les bots (appelée chaque minute par le planificateur en ligne) |
-| POST | `/api/cron/news` | analyse des news du soir (appelée plusieurs fois dans la soirée, faite une seule fois par jour) |
+| POST | `/api/bots/:id/positions/:symbol/close` | vendre une position à la main |
+| GET | `/api/bots/:id/trades` · `/trades.csv` | les ordres |
+| GET | `/api/bots/:id/equity?range=` · `/equity.csv` | la valeur du compte (`1d`, `1w`, `1m`, `all`) |
+| GET | `/api/bots/:id/logs` · `/logs.csv` | les décisions du bot |
+| GET | `/api/news?limit=` · `/api/news.csv` | les analyses des news : articles lus, notes et raisons |
+| POST | `/api/news/test` | essai à blanc de l'analyse, rien n'est enregistré ; `{"symbols", "model"}` en option |
+| POST | `/api/cron/tick` | un passage de tous les bots (chaque minute, par le planificateur en ligne) |
+| POST | `/api/cron/news` | l'analyse des news du soir (appelée plusieurs fois, faite une seule fois par jour) |
 
 ## Configuration (serveur local)
 
@@ -235,7 +175,7 @@ Copiez `.env.example` en `.env` pour changer :
 
 ```mermaid
 flowchart LR
-    V[Vercel<br/>page du dashboard] -- requêtes /api --> F[Supabase Edge Function<br/>« api »]
+    V[Vercel<br/>le site] -- requêtes /api --> F[Supabase Edge Function<br/>« api »]
     C[pg_cron<br/>chaque minute] -- POST /api/cron/tick --> F
     F --> D[(Postgres<br/>bots, trades, journal)]
     F --> Y[Yahoo Finance<br/>cours réels et news]
@@ -265,7 +205,7 @@ Sur [vercel.com/new](https://vercel.com/new), importer ce dépôt GitHub et cliq
 
 ### Mot de passe administrateur
 
-Créer, mettre en pause, réinitialiser ou supprimer un bot demande le mot de passe administrateur (la consultation est publique).
+Ouvrir, mettre en pause ou supprimer un compte, ou vendre à la main, demande le mot de passe administrateur (la consultation est publique).
 Il est stocké dans la table `app_settings` de Supabase ; pour le changer, dans l'éditeur SQL :
 `update app_settings set value = 'nouveau-mot-de-passe' where key = 'admin_password';`
 
@@ -286,7 +226,7 @@ docker run -d -p 3001:3001 -v tradebot-data:/data -e ADMIN_PASSWORD=choisissez-u
 ## Tests
 
 ```bash
-npm test          # indicateurs, calcul des ordres, backtest, moteur du bot, base de données, lecture des données Yahoo
+npm test          # règle, moteur du bot, frais, calcul des ordres, test sur le passé, news, lecture des cours
 npm run typecheck
 ```
 
@@ -297,7 +237,7 @@ npm run typecheck
 - Pas de *slippage* (écart entre le prix attendu et le prix réellement obtenu), pas de dividendes, pas de vente à découvert.
 - Les news viennent des flux RSS de Yahoo Finance, surtout en anglais et centrés sur les États-Unis : les petites valeurs suisses en
   ont peu, les fonds suisses aucune. Le modèle de langage peut se tromper ; il ne donne pas forcément deux fois la même note.
-- Le backtest souffre des biais classiques : surapprentissage (paramètres trop optimisés sur le passé) et biais du survivant.
-- Si le serveur est arrêté, le bot ne rattrape pas les signaux manqués : il reprend à la bougie suivante.
+- Le test sur le passé souffre du biais du survivant et ne contient pas les news : il ne prédit pas l'avenir.
+- Si le serveur est arrêté, un stop franchi pendant l'arrêt est exécuté à la reprise, au cours du moment.
 
 > Projet pédagogique. Rien dans cette application ne constitue un conseil en investissement.

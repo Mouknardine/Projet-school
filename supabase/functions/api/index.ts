@@ -8,7 +8,7 @@ import { createApi } from '../../../server/app.ts';
 import { llmConfig } from '../../../server/config.ts';
 import { createPostgresRepo } from '../../../server/db-postgres.ts';
 
-const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 3, idle_timeout: 20, onnotice: () => {} });
+const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 6, idle_timeout: 20, onnotice: () => {} });
 const repo = createPostgresRepo(sql);
 
 // Réglages stockés dans la table app_settings (mot de passe administrateur, secret du planificateur).

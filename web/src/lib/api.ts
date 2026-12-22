@@ -1,5 +1,6 @@
 // Client de l'API du serveur.
 
+import { storage } from './storage.ts';
 import type { AppConfig, BotDetail, BotListItem, BotStatus, ChartRange, EquityPoint, LogEntry, MarketOverview, NewsOverview, StockDetail, Trade } from '../../../shared/types.ts';
 
 const PASSWORD_KEY = 'tradebot.adminPassword';
@@ -11,25 +12,6 @@ const PASSWORD_KEY = 'tradebot.adminPassword';
 const API = `${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api`;
 
 export class ApiError extends Error {}
-
-const storage = {
-  get: (key: string) => {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  },
-  set: (key: string, value: string | null) => {
-    try {
-      if (value === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, value);
-    } catch {
-      // Stockage indisponible (navigation privée) : rien n'est retenu.
-    }
-  },
-};
-export { storage };
 
 let password = storage.get(PASSWORD_KEY);
 
