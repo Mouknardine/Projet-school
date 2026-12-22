@@ -133,7 +133,7 @@ Tout est gardé dans la table `news_analyses` : les news, la question exacte, la
 prix. Les fichiers `/api/news.csv` et `/api/bots/:id/logs.csv` servent d'annexes.
 
 **Prix** : avec 13 valeurs, un soir représente environ 6 500 tokens envoyés et 900 reçus, soit moins de 1 centime avec tous les
-modèles proposés (environ 0,2 centime avec le modèle par défaut, `mistralai/Mistral-Small-4-119B-2603`).
+modèles proposés (environ 0,8 centime avec le modèle par défaut, `Qwen/Qwen3.5-397B-A17B-FP8`).
 
 ### Stratégies disponibles
 
@@ -228,7 +228,7 @@ Copiez `.env.example` en `.env` pour changer :
 | `DB_PATH` | `data/tradebot.db` | emplacement de la base SQLite |
 | `DATABASE_URL` | *(vide)* | si défini, utilise une base Postgres au lieu de SQLite |
 | `INFOMANIAK_API_TOKEN` | *(vide)* | clé d'accès à l'IA d'Infomaniak ; sans elle, l'analyse des news est désactivée |
-| `INFOMANIAK_MODEL` | `mistralai/Mistral-Small-4-119B-2603` | modèle qui note les news |
+| `INFOMANIAK_MODEL` | `Qwen/Qwen3.5-397B-A17B-FP8` | modèle qui note les news |
 | `INFOMANIAK_PRODUCT_ID` | *(trouvé tout seul)* | numéro du produit « AI Services », s'il y en a plusieurs sur le compte |
 
 ## Mise en ligne (gratuite) : Supabase + Vercel
