@@ -4,152 +4,647 @@
   "to": "2026-12-22",
   "stocks": 423,
   "capital": 10000,
-  "years": [
-    {
-      "year": 2018,
-      "botPct": 5.2,
-      "indexPct": -5.8,
-      "drawdownPct": 18.4,
-      "fees": 782,
-      "orders": 383,
-      "winRatePct": 46
-    },
-    {
-      "year": 2019,
-      "botPct": 8.6,
-      "indexPct": 26.9,
-      "drawdownPct": 15.1,
-      "fees": 881,
-      "orders": 416,
-      "winRatePct": 50
-    },
-    {
-      "year": 2020,
-      "botPct": 111.3,
-      "indexPct": 5.8,
-      "drawdownPct": 26.1,
-      "fees": 846,
-      "orders": 449,
-      "winRatePct": 50
-    },
-    {
-      "year": 2021,
-      "botPct": 2.7,
-      "indexPct": 31.5,
-      "drawdownPct": 22,
-      "fees": 1013,
-      "orders": 489,
-      "winRatePct": 44
-    },
-    {
-      "year": 2022,
-      "botPct": -14.2,
-      "indexPct": -18.6,
-      "drawdownPct": 18.6,
-      "fees": 645,
-      "orders": 314,
-      "winRatePct": 41
-    },
-    {
-      "year": 2023,
-      "botPct": 28.9,
-      "indexPct": 13.5,
-      "drawdownPct": 16.5,
-      "fees": 791,
-      "orders": 424,
-      "winRatePct": 47
-    },
-    {
-      "year": 2024,
-      "botPct": 73.8,
-      "indexPct": 32.1,
-      "drawdownPct": 26.2,
-      "fees": 866,
-      "orders": 488,
-      "winRatePct": 50
-    },
-    {
-      "year": 2025,
-      "botPct": 7.8,
-      "indexPct": 2,
-      "drawdownPct": 19.1,
-      "fees": 866,
-      "orders": 460,
-      "winRatePct": 46
-    },
-    {
-      "year": 2026,
-      "botPct": -12.3,
-      "indexPct": 17.1,
-      "drawdownPct": 33.1,
-      "fees": 729,
-      "orders": 450,
-      "winRatePct": 41
-    }
-  ],
-  "perYearPct": 18.2,
   "indexPerYearPct": 10.3,
-  "withoutBestPerYearPct": 5.9,
-  "windows": {
-    "count": 453,
-    "gainShare": 60,
-    "beatShare": 54,
-    "worst": -25.4,
-    "low": -10.7,
-    "median": 2.3,
-    "high": 29.3,
-    "best": 350.8
-  },
-  "brokers": [
+  "profiles": [
     {
-      "id": "ibkr",
-      "name": "Interactive Brokers",
-      "fees": [
-        "Actions US : 0,005 USD par action, minimum 1 USD, maximum 1 % de l’ordre",
-        "Bourse suisse : 0,05 % de l’ordre, minimum 5 CHF ; Paris et Europe : 0,05 %, minimum 3 EUR",
-        "Change : 0,03 % du montant converti (conversion automatique, sans minimum)",
-        "Pas de droit de timbre suisse (courtier étranger)"
+      "level": 1,
+      "years": [
+        {
+          "year": 2018,
+          "botPct": -3.2,
+          "indexPct": -5.8,
+          "drawdownPct": 7.1,
+          "fees": 177,
+          "orders": 96,
+          "winRatePct": 49
+        },
+        {
+          "year": 2019,
+          "botPct": 3.7,
+          "indexPct": 26.9,
+          "drawdownPct": 3.3,
+          "fees": 225,
+          "orders": 100,
+          "winRatePct": 59
+        },
+        {
+          "year": 2020,
+          "botPct": 3,
+          "indexPct": 5.8,
+          "drawdownPct": 7.5,
+          "fees": 224,
+          "orders": 94,
+          "winRatePct": 53
+        },
+        {
+          "year": 2021,
+          "botPct": 1.8,
+          "indexPct": 31.5,
+          "drawdownPct": 6,
+          "fees": 218,
+          "orders": 108,
+          "winRatePct": 50
+        },
+        {
+          "year": 2022,
+          "botPct": -5,
+          "indexPct": -18.6,
+          "drawdownPct": 5.5,
+          "fees": 116,
+          "orders": 43,
+          "winRatePct": 41
+        },
+        {
+          "year": 2023,
+          "botPct": -5,
+          "indexPct": 13.5,
+          "drawdownPct": 7.3,
+          "fees": 173,
+          "orders": 84,
+          "winRatePct": 42
+        },
+        {
+          "year": 2024,
+          "botPct": 7.4,
+          "indexPct": 32.1,
+          "drawdownPct": 7.6,
+          "fees": 237,
+          "orders": 110,
+          "winRatePct": 62
+        },
+        {
+          "year": 2025,
+          "botPct": 0.3,
+          "indexPct": 2,
+          "drawdownPct": 6.9,
+          "fees": 275,
+          "orders": 100,
+          "winRatePct": 52
+        },
+        {
+          "year": 2026,
+          "botPct": -0.1,
+          "indexPct": 17.1,
+          "drawdownPct": 3.9,
+          "fees": 215,
+          "orders": 98,
+          "winRatePct": 46
+        }
       ],
-      "source": "https://www.interactivebrokers.com/fr/pricing/commissions-stocks.php",
+      "perYearPct": 0.2,
+      "withoutBestPerYearPct": -0.5,
+      "windows": {
+        "count": 453,
+        "gainShare": 49,
+        "stoppedShare": 6,
+        "worst": -5.9,
+        "low": -3.8,
+        "median": 0,
+        "high": 5.2,
+        "best": 11.9
+      },
+      "brokers": [
+        {
+          "id": "ibkr",
+          "name": "Interactive Brokers",
+          "source": "https://www.interactivebrokers.com/fr/pricing/commissions-stocks.php",
+          "perYearPct": 0.2,
+          "feesPerYear": 218
+        },
+        {
+          "id": "yuh",
+          "name": "Yuh",
+          "source": "https://www.yuh.com/fr/tarifs/",
+          "perYearPct": -5.5,
+          "feesPerYear": 527
+        },
+        {
+          "id": "swissquote",
+          "name": "Swissquote",
+          "source": "https://www.swissquote.com/fr-ch/private/trade/pricing/securities/stocks",
+          "perYearPct": -5.6,
+          "feesPerYear": 541
+        },
+        {
+          "id": "postfinance",
+          "name": "PostFinance",
+          "source": "https://www.postfinance.ch/fr/particuliers/placer/solutions/negoce-en-ligne/e-trading/courtages-et-autres-frais.html",
+          "perYearPct": -6.1,
+          "feesPerYear": 647
+        }
+      ]
+    },
+    {
+      "level": 2,
+      "years": [
+        {
+          "year": 2018,
+          "botPct": -10.2,
+          "indexPct": -5.8,
+          "drawdownPct": 10.9,
+          "fees": 276,
+          "orders": 155,
+          "winRatePct": 45
+        },
+        {
+          "year": 2019,
+          "botPct": 6.7,
+          "indexPct": 26.9,
+          "drawdownPct": 5.7,
+          "fees": 340,
+          "orders": 158,
+          "winRatePct": 56
+        },
+        {
+          "year": 2020,
+          "botPct": 12.1,
+          "indexPct": 5.8,
+          "drawdownPct": 10.5,
+          "fees": 338,
+          "orders": 152,
+          "winRatePct": 52
+        },
+        {
+          "year": 2021,
+          "botPct": -2.2,
+          "indexPct": 31.5,
+          "drawdownPct": 8.3,
+          "fees": 306,
+          "orders": 167,
+          "winRatePct": 48
+        },
+        {
+          "year": 2022,
+          "botPct": -5.9,
+          "indexPct": -18.6,
+          "drawdownPct": 10,
+          "fees": 327,
+          "orders": 129,
+          "winRatePct": 43
+        },
+        {
+          "year": 2023,
+          "botPct": 5.4,
+          "indexPct": 13.5,
+          "drawdownPct": 7.1,
+          "fees": 309,
+          "orders": 159,
+          "winRatePct": 52
+        },
+        {
+          "year": 2024,
+          "botPct": 17.7,
+          "indexPct": 32.1,
+          "drawdownPct": 10.6,
+          "fees": 347,
+          "orders": 172,
+          "winRatePct": 48
+        },
+        {
+          "year": 2025,
+          "botPct": -2.7,
+          "indexPct": 2,
+          "drawdownPct": 10.8,
+          "fees": 403,
+          "orders": 157,
+          "winRatePct": 44
+        },
+        {
+          "year": 2026,
+          "botPct": -4.8,
+          "indexPct": 17.1,
+          "drawdownPct": 11.5,
+          "fees": 317,
+          "orders": 152,
+          "winRatePct": 45
+        }
+      ],
+      "perYearPct": 1.4,
+      "withoutBestPerYearPct": -0.1,
+      "windows": {
+        "count": 453,
+        "gainShare": 55,
+        "stoppedShare": 1,
+        "worst": -11.1,
+        "low": -4.9,
+        "median": 0.8,
+        "high": 7.2,
+        "best": 13.7
+      },
+      "brokers": [
+        {
+          "id": "ibkr",
+          "name": "Interactive Brokers",
+          "source": "https://www.interactivebrokers.com/fr/pricing/commissions-stocks.php",
+          "perYearPct": 1.4,
+          "feesPerYear": 327
+        },
+        {
+          "id": "yuh",
+          "name": "Yuh",
+          "source": "https://www.yuh.com/fr/tarifs/",
+          "perYearPct": -10.6,
+          "feesPerYear": 1312
+        },
+        {
+          "id": "swissquote",
+          "name": "Swissquote",
+          "source": "https://www.swissquote.com/fr-ch/private/trade/pricing/securities/stocks",
+          "perYearPct": -10.8,
+          "feesPerYear": 1168
+        },
+        {
+          "id": "postfinance",
+          "name": "PostFinance",
+          "source": "https://www.postfinance.ch/fr/particuliers/placer/solutions/negoce-en-ligne/e-trading/courtages-et-autres-frais.html",
+          "perYearPct": -11.5,
+          "feesPerYear": 1173
+        }
+      ]
+    },
+    {
+      "level": 3,
+      "years": [
+        {
+          "year": 2018,
+          "botPct": -7,
+          "indexPct": -5.8,
+          "drawdownPct": 19.2,
+          "fees": 392,
+          "orders": 204,
+          "winRatePct": 43
+        },
+        {
+          "year": 2019,
+          "botPct": 0.8,
+          "indexPct": 26.9,
+          "drawdownPct": 11.8,
+          "fees": 419,
+          "orders": 217,
+          "winRatePct": 48
+        },
+        {
+          "year": 2020,
+          "botPct": 30.2,
+          "indexPct": 5.8,
+          "drawdownPct": 15.2,
+          "fees": 374,
+          "orders": 214,
+          "winRatePct": 50
+        },
+        {
+          "year": 2021,
+          "botPct": -13.8,
+          "indexPct": 31.5,
+          "drawdownPct": 15.3,
+          "fees": 461,
+          "orders": 227,
+          "winRatePct": 43
+        },
+        {
+          "year": 2022,
+          "botPct": -3.9,
+          "indexPct": -18.6,
+          "drawdownPct": 12.8,
+          "fees": 346,
+          "orders": 156,
+          "winRatePct": 45
+        },
+        {
+          "year": 2023,
+          "botPct": 10.7,
+          "indexPct": 13.5,
+          "drawdownPct": 7,
+          "fees": 382,
+          "orders": 212,
+          "winRatePct": 50
+        },
+        {
+          "year": 2024,
+          "botPct": 20.8,
+          "indexPct": 32.1,
+          "drawdownPct": 18,
+          "fees": 421,
+          "orders": 230,
+          "winRatePct": 50
+        },
+        {
+          "year": 2025,
+          "botPct": 2.6,
+          "indexPct": 2,
+          "drawdownPct": 9.4,
+          "fees": 490,
+          "orders": 222,
+          "winRatePct": 48
+        },
+        {
+          "year": 2026,
+          "botPct": -12.9,
+          "indexPct": 17.1,
+          "drawdownPct": 16.2,
+          "fees": 341,
+          "orders": 205,
+          "winRatePct": 39
+        }
+      ],
+      "perYearPct": 2.1,
+      "withoutBestPerYearPct": -0.8,
+      "windows": {
+        "count": 453,
+        "gainShare": 56,
+        "stoppedShare": 0,
+        "worst": -15.7,
+        "low": -7,
+        "median": 0.9,
+        "high": 9.5,
+        "best": 39.7
+      },
+      "brokers": [
+        {
+          "id": "ibkr",
+          "name": "Interactive Brokers",
+          "source": "https://www.interactivebrokers.com/fr/pricing/commissions-stocks.php",
+          "perYearPct": 2.1,
+          "feesPerYear": 392
+        },
+        {
+          "id": "yuh",
+          "name": "Yuh",
+          "source": "https://www.yuh.com/fr/tarifs/",
+          "perYearPct": -15.8,
+          "feesPerYear": 1742
+        },
+        {
+          "id": "swissquote",
+          "name": "Swissquote",
+          "source": "https://www.swissquote.com/fr-ch/private/trade/pricing/securities/stocks",
+          "perYearPct": -16,
+          "feesPerYear": 1731
+        },
+        {
+          "id": "postfinance",
+          "name": "PostFinance",
+          "source": "https://www.postfinance.ch/fr/particuliers/placer/solutions/negoce-en-ligne/e-trading/courtages-et-autres-frais.html",
+          "perYearPct": -16.8,
+          "feesPerYear": 1719
+        }
+      ]
+    },
+    {
+      "level": 4,
+      "years": [
+        {
+          "year": 2018,
+          "botPct": -1.8,
+          "indexPct": -5.8,
+          "drawdownPct": 24.9,
+          "fees": 589,
+          "orders": 299,
+          "winRatePct": 47
+        },
+        {
+          "year": 2019,
+          "botPct": 10.2,
+          "indexPct": 26.9,
+          "drawdownPct": 11.8,
+          "fees": 640,
+          "orders": 318,
+          "winRatePct": 53
+        },
+        {
+          "year": 2020,
+          "botPct": 76.9,
+          "indexPct": 5.8,
+          "drawdownPct": 18.7,
+          "fees": 590,
+          "orders": 318,
+          "winRatePct": 56
+        },
+        {
+          "year": 2021,
+          "botPct": -10.6,
+          "indexPct": 31.5,
+          "drawdownPct": 17.1,
+          "fees": 710,
+          "orders": 353,
+          "winRatePct": 44
+        },
+        {
+          "year": 2022,
+          "botPct": -3,
+          "indexPct": -18.6,
+          "drawdownPct": 17.7,
+          "fees": 497,
+          "orders": 237,
+          "winRatePct": 43
+        },
+        {
+          "year": 2023,
+          "botPct": 3.7,
+          "indexPct": 13.5,
+          "drawdownPct": 14.4,
+          "fees": 592,
+          "orders": 315,
+          "winRatePct": 48
+        },
+        {
+          "year": 2024,
+          "botPct": 32.7,
+          "indexPct": 32.1,
+          "drawdownPct": 19.6,
+          "fees": 619,
+          "orders": 347,
+          "winRatePct": 52
+        },
+        {
+          "year": 2025,
+          "botPct": 22.5,
+          "indexPct": 2,
+          "drawdownPct": 13.8,
+          "fees": 716,
+          "orders": 334,
+          "winRatePct": 48
+        },
+        {
+          "year": 2026,
+          "botPct": -7.8,
+          "indexPct": 17.1,
+          "drawdownPct": 24.5,
+          "fees": 550,
+          "orders": 337,
+          "winRatePct": 41
+        }
+      ],
+      "perYearPct": 11.1,
+      "withoutBestPerYearPct": 4.1,
+      "windows": {
+        "count": 453,
+        "gainShare": 57,
+        "stoppedShare": 1,
+        "worst": -20.6,
+        "low": -7.1,
+        "median": 1.5,
+        "high": 14.9,
+        "best": 49.1
+      },
+      "brokers": [
+        {
+          "id": "ibkr",
+          "name": "Interactive Brokers",
+          "source": "https://www.interactivebrokers.com/fr/pricing/commissions-stocks.php",
+          "perYearPct": 11.1,
+          "feesPerYear": 592
+        },
+        {
+          "id": "yuh",
+          "name": "Yuh",
+          "source": "https://www.yuh.com/fr/tarifs/",
+          "perYearPct": -21.4,
+          "feesPerYear": 2745
+        },
+        {
+          "id": "swissquote",
+          "name": "Swissquote",
+          "source": "https://www.swissquote.com/fr-ch/private/trade/pricing/securities/stocks",
+          "perYearPct": -21.3,
+          "feesPerYear": 2441
+        },
+        {
+          "id": "postfinance",
+          "name": "PostFinance",
+          "source": "https://www.postfinance.ch/fr/particuliers/placer/solutions/negoce-en-ligne/e-trading/courtages-et-autres-frais.html",
+          "perYearPct": -22.8,
+          "feesPerYear": 2455
+        }
+      ]
+    },
+    {
+      "level": 5,
+      "years": [
+        {
+          "year": 2018,
+          "botPct": 5.2,
+          "indexPct": -5.8,
+          "drawdownPct": 18.4,
+          "fees": 782,
+          "orders": 383,
+          "winRatePct": 46
+        },
+        {
+          "year": 2019,
+          "botPct": 8.6,
+          "indexPct": 26.9,
+          "drawdownPct": 15.1,
+          "fees": 881,
+          "orders": 416,
+          "winRatePct": 50
+        },
+        {
+          "year": 2020,
+          "botPct": 111.3,
+          "indexPct": 5.8,
+          "drawdownPct": 26.1,
+          "fees": 846,
+          "orders": 449,
+          "winRatePct": 50
+        },
+        {
+          "year": 2021,
+          "botPct": 2.7,
+          "indexPct": 31.5,
+          "drawdownPct": 22,
+          "fees": 1013,
+          "orders": 489,
+          "winRatePct": 44
+        },
+        {
+          "year": 2022,
+          "botPct": -14.2,
+          "indexPct": -18.6,
+          "drawdownPct": 18.6,
+          "fees": 645,
+          "orders": 314,
+          "winRatePct": 41
+        },
+        {
+          "year": 2023,
+          "botPct": 28.9,
+          "indexPct": 13.5,
+          "drawdownPct": 16.5,
+          "fees": 791,
+          "orders": 424,
+          "winRatePct": 47
+        },
+        {
+          "year": 2024,
+          "botPct": 73.8,
+          "indexPct": 32.1,
+          "drawdownPct": 26.2,
+          "fees": 866,
+          "orders": 488,
+          "winRatePct": 50
+        },
+        {
+          "year": 2025,
+          "botPct": 7.8,
+          "indexPct": 2,
+          "drawdownPct": 19.1,
+          "fees": 866,
+          "orders": 460,
+          "winRatePct": 46
+        },
+        {
+          "year": 2026,
+          "botPct": -12.3,
+          "indexPct": 17.1,
+          "drawdownPct": 33.1,
+          "fees": 729,
+          "orders": 450,
+          "winRatePct": 41
+        }
+      ],
       "perYearPct": 18.2,
-      "feesPerYear": 846
-    },
-    {
-      "id": "yuh",
-      "name": "Yuh",
-      "fees": [
-        "Courtage : 0,5 % de l’ordre jusqu’à 10 000 CHF (0,35 % jusqu’à 20 000, puis 0,25 %), minimum 1 CHF",
-        "Change : 0,95 % du montant converti",
-        "Droit de timbre suisse : 0,075 % / 0,15 %, à l’achat et à la vente"
-      ],
-      "source": "https://www.yuh.com/fr/tarifs/",
-      "perYearPct": -44.8,
-      "feesPerYear": 6217
-    },
-    {
-      "id": "swissquote",
-      "name": "Swissquote",
-      "fees": [
-        "Courtage par paliers : 3 CHF jusqu’à 500 CHF, 5 CHF jusqu’à 1 000, 10 CHF jusqu’à 2 000, 29 CHF jusqu’à 10 000, 49 CHF jusqu’à 15 000… (Paris : 10 CHF minimum)",
-        "Change : 0,95 % du montant converti",
-        "Droit de timbre suisse : 0,075 % (actions suisses) ou 0,15 % (étrangères), à l’achat et à la vente"
-      ],
-      "source": "https://www.swissquote.com/fr-ch/private/trade/pricing/securities/stocks",
-      "perYearPct": -53.1,
-      "feesPerYear": 7035
-    },
-    {
-      "id": "postfinance",
-      "name": "PostFinance",
-      "fees": [
-        "Courtage bourse suisse : 6 CHF jusqu’à 500 CHF, 12 CHF jusqu’à 1 000, 20 CHF jusqu’à 5 000, 30 CHF jusqu’à 10 000…",
-        "Courtage bourses étrangères (USA, Paris) : 15 jusqu’à 500, 20 jusqu’à 1 000, 30 jusqu’à 5 000, 35 jusqu’à 10 000… (en USD ou EUR)",
-        "Change : environ 1,2 % (estimation, non publiée clairement)",
-        "Droit de timbre suisse : 0,075 % / 0,15 %, à l’achat et à la vente"
-      ],
-      "source": "https://www.postfinance.ch/fr/particuliers/placer/solutions/negoce-en-ligne/e-trading/courtages-et-autres-frais.html",
-      "perYearPct": -97,
-      "feesPerYear": 10581
+      "withoutBestPerYearPct": 5.9,
+      "windows": {
+        "count": 453,
+        "gainShare": 60,
+        "stoppedShare": 0,
+        "worst": -25.4,
+        "low": -10.7,
+        "median": 2.3,
+        "high": 29.3,
+        "best": 350.8
+      },
+      "brokers": [
+        {
+          "id": "ibkr",
+          "name": "Interactive Brokers",
+          "source": "https://www.interactivebrokers.com/fr/pricing/commissions-stocks.php",
+          "perYearPct": 18.2,
+          "feesPerYear": 846
+        },
+        {
+          "id": "yuh",
+          "name": "Yuh",
+          "source": "https://www.yuh.com/fr/tarifs/",
+          "perYearPct": -29.4,
+          "feesPerYear": 4140
+        },
+        {
+          "id": "swissquote",
+          "name": "Swissquote",
+          "source": "https://www.swissquote.com/fr-ch/private/trade/pricing/securities/stocks",
+          "perYearPct": -31.5,
+          "feesPerYear": 3646
+        },
+        {
+          "id": "postfinance",
+          "name": "PostFinance",
+          "source": "https://www.postfinance.ch/fr/particuliers/placer/solutions/negoce-en-ligne/e-trading/courtages-et-autres-frais.html",
+          "perYearPct": -32.8,
+          "feesPerYear": 3458
+        }
+      ]
     }
   ]
 }

@@ -1,9 +1,12 @@
 // L'accueil : combien vaut le compte, ce que le bot détient, et ce qu'il va acheter.
 
 import { useCallback, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { profileOf } from '../../../shared/profile.ts';
 import type { BotDetail, EquityPoint, Pick, Position } from '../../../shared/types.ts';
 import { AccountChart, Spark } from '../components/charts.tsx';
 import { OrderRow } from '../components/orders.tsx';
+import { ProfileRow } from '../components/profile.tsx';
 import { Button, Choices, cx, Empty, ErrorNote, Facts, Percent, Section, Skeleton, StockLogo, useAction } from '../components/ui.tsx';
 import { useAccount } from '../lib/account.tsx';
 import { api, type EquityRange } from '../lib/api.ts';
@@ -142,7 +145,7 @@ function PlanSection({ detail, onOpen }: { detail: BotDetail; onOpen: (symbol: s
       )}
       {(!plan.marketOk || (planDraft && picks.length > 0)) && (
         <p className="border-t border-line pt-3 text-note leading-relaxed text-ink-3">
-          {!plan.marketOk && nbsp(`Le S&P 500 est sous sa moyenne de 100 jours : le bot se limite à ${plan.slots} positions et garde le reste en liquidités. `)}
+          {!plan.marketOk && nbsp(`Le S&P 500 est sous sa moyenne de 100 jours : le bot se limite à ${plan.slots} position${plan.slots > 1 ? 's' : ''} et garde le reste en liquidités. `)}
           {planDraft && !today && picks.length > 0 && "Les news de ce soir peuvent encore bloquer un achat."}
         </p>
       )}
@@ -154,7 +157,20 @@ function PlanSection({ detail, onOpen }: { detail: BotDetail; onOpen: (symbol: s
 function Notice({ detail }: { detail: BotDetail }) {
   const { update } = useAccount();
   const { busy, error, run } = useAction();
+  const navigate = useNavigate();
   const { bot, protection } = detail;
+  if (bot.strategy === 'momentum' && !profileOf(bot))
+    return (
+      <div className="mb-8 rounded-2xl bg-surface p-5 sm:flex sm:items-center sm:justify-between sm:gap-8">
+        <div>
+          <p className="text-title font-semibold tracking-tight">{nbsp("Il manque votre profil")}</p>
+          <p className="mt-1 text-body leading-relaxed text-ink-2">{nbsp("Le bot n'achète plus rien tant que le formulaire n'est pas rempli. C'est lui qui fixe le risque.")}</p>
+        </div>
+        <Button kind="primary" className="mt-4 w-full sm:mt-0 sm:w-auto" onClick={() => navigate(`/formulaire?compte=${bot.id}`)}>
+          Remplir le formulaire
+        </Button>
+      </div>
+    );
   if (bot.status === 'running' && !protection) return null;
   const text = protection
     ? `Limite de perte atteinte le ${dateTime(protection.since)} : le compte a perdu plus de ${num(bot.maxLossPct, 0)} %, le bot a tout vendu.`
@@ -178,6 +194,7 @@ export function PortfolioPage({ onOpenStock, onShowOrders }: { onOpenStock: (sym
   if (!detail) return error ? <ErrorNote>{error}</ErrorNote> : <Skeleton rows={6} className="pt-40" />;
   const { bot, summary, positions } = detail;
   const trading = bot.strategy === 'momentum';
+  const profile = profileOf(bot);
   const sorted = [...positions].sort((a, b) => b.unrealizedPnlPct - a.unrealizedPnlPct);
   return (
     <>
@@ -187,7 +204,7 @@ export function PortfolioPage({ onOpenStock, onShowOrders }: { onOpenStock: (sym
           <Value key={bot.id} detail={detail} />
           <Section title="Positions" aside={positions.length > 0 && `${positions.length} action${positions.length > 1 ? 's' : ''}`}>
             {sorted.length === 0 ? (
-              <Empty>{trading ? "Rien en portefeuille. Le bot achète dès qu'une bourse ouvre, s'il a des achats prévus." : 'Tout est vendu.'}</Empty>
+              <Empty>{trading ? (profile ? "Rien en portefeuille. Le bot achète dès qu'une bourse ouvre, s'il a des achats prévus." : 'Rien en portefeuille. Le bot attend votre profil.') : 'Tout est vendu.'}</Empty>
             ) : (
               <ul>
                 {sorted.map((p) => (
@@ -198,6 +215,7 @@ export function PortfolioPage({ onOpenStock, onShowOrders }: { onOpenStock: (sym
           </Section>
         </div>
         <div className="space-y-10">
+          {profile && <ProfileRow profile={profile} />}
           <Facts
             items={[
               { label: 'Depuis le début', value: <Percent value={summary.pnlPct} digits={2} />, hint: `${change(summary.pnl)} ${bot.currency}` },

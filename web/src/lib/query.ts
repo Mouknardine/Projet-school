@@ -6,7 +6,7 @@ const cache = new Map<string, unknown>();
 
 /** Les comptes sont aussi gardés sur l'appareil : à l'ouverture, l'accueil montre les dernières valeurs connues sans attendre. */
 // Changer ce numéro si la forme des réponses change : les anciennes valeurs gardées ne seront plus lues.
-const SAVED = 'tradebot.saved.1';
+const SAVED = 'tradebot.saved.2';
 const isSaved = (key: string) => key === 'bots' || key.startsWith('bot:');
 try {
   for (const [key, value] of Object.entries(JSON.parse(storage.get(SAVED) ?? '{}'))) cache.set(key, value);

@@ -2,6 +2,8 @@
 
 import { ArrowDown, ArrowUp, Check, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { isCalmEnough, ruleOf } from '../../../server/trading/rule.ts';
+import { profileOf } from '../../../shared/profile.ts';
 import type { ChartRange, NewsRating, Position } from '../../../shared/types.ts';
 import { MARKET_LABELS, stockOf } from '../../../shared/universe.ts';
 import { useAccount } from '../lib/account.tsx';
@@ -83,6 +85,8 @@ export function StockSheet({ symbol, onClose }: { symbol: string; onClose: () =>
   const quote = data?.quote;
   const day = quote?.previousClose ? (quote.price / quote.previousClose - 1) * 100 : null;
   const scan = data?.scan;
+  const maxSwing = account && profileOf(account.bot) ? ruleOf(account.bot).maxSwing : 0;
+  const tooWild = !!scan?.swing && !isCalmEnough({ maxSwing }, scan.swing);
   const lastBuy = trades.find((t) => t.side === 'BUY');
 
   const sell = () =>
@@ -169,13 +173,14 @@ export function StockSheet({ symbol, onClose }: { symbol: string; onClose: () =>
       {scan && (
         <section className="mt-6">
           <h3 className="mb-2 flex items-baseline justify-between text-title font-semibold tracking-tight">
-            {scan.rank ? `N° ${scan.rank} du classement` : "Pas d'achat possible"}
+            {scan.rank && !tooWild ? `N° ${scan.rank} du classement` : "Pas d'achat possible"}
             <span className="text-note font-normal text-ink-3">clôture {dayName(scan.day) === 'hier' ? "d'hier" : `du ${scan.day.slice(8)}.${scan.day.slice(5, 7)}`}</span>
           </h3>
           <ul>
             <Condition ok={scan.strength > 0} label="Monte depuis 6 mois" value={pct(scan.strength)} />
             <Condition ok={scan.price > scan.trend} label="Dépasse sa moyenne de 50 jours" value={price(scan.trend)} />
             <Condition ok={scan.price > scan.short} label="Dépasse sa moyenne de 10 jours" value={price(scan.short)} />
+            {maxSwing > 0 && !!scan.swing && <Condition ok={!tooWild} label="Assez calme pour votre profil" value={`${num(scan.swing, 1)}\u00a0% par jour`} />}
           </ul>
         </section>
       )}

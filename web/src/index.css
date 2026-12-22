@@ -100,6 +100,16 @@ dialog.sheet[open] {
     animation-name: sheet-side;
   }
 }
+/* Formulaire : chaque écran arrive avec un petit glissement. */
+.question {
+  animation: question-in 0.24s var(--ease-out-soft);
+}
+@keyframes question-in {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
 @keyframes fade {
   from {
     opacity: 0;

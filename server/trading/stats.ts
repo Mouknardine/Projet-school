@@ -14,13 +14,19 @@ export function maxDrawdownPct(values: number[]): number {
   return max * 100;
 }
 
-/** Écart-type des variations, ramené à l'année (252 jours de bourse), en %. Null avec moins de 5 variations. */
-export function volatilityPct(dailyValues: number[]): number | null {
+/** De combien la valeur bouge un jour normal : l'écart-type des variations, en %. Null avec moins de 5 variations. */
+export function dailySwingPct(dailyValues: number[]): number | null {
   const returns = dailyValues.slice(1).map((v, i) => v / dailyValues[i] - 1);
   if (returns.length < 5) return null;
   const mean = returns.reduce((a, r) => a + r, 0) / returns.length;
   const variance = returns.reduce((a, r) => a + (r - mean) ** 2, 0) / (returns.length - 1);
-  return Math.sqrt(variance * 252) * 100;
+  return Math.sqrt(variance) * 100;
+}
+
+/** La même mesure, ramenée à l'année (252 jours de bourse). */
+export function volatilityPct(dailyValues: number[]): number | null {
+  const daily = dailySwingPct(dailyValues);
+  return daily === null ? null : daily * Math.sqrt(252);
 }
 
 const DAY_MS = 86_400_000;

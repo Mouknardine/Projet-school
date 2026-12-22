@@ -1,17 +1,20 @@
-import { BookOpen, ChartCandlestick, ChevronsUpDown, List, Wallet } from 'lucide-react';
+import { BookOpen, ChartCandlestick, ChevronsUpDown, List, UserRound, Wallet } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { AccountsSheet, NewAccountForm, PasswordGate } from './components/accounts.tsx';
+import { AccountsSheet, PasswordGate } from './components/accounts.tsx';
 import { StockSheet } from './components/StockSheet.tsx';
-import { cx, PageTitle } from './components/ui.tsx';
+import { cx } from './components/ui.tsx';
 import { AccountProvider, useAccount } from './lib/account.tsx';
+import { FormPage } from './pages/FormPage.tsx';
 import { JournalPage } from './pages/JournalPage.tsx';
 import { MarketPage } from './pages/MarketPage.tsx';
 import { MethodPage } from './pages/MethodPage.tsx';
 import { PortfolioPage } from './pages/PortfolioPage.tsx';
+import { ProfilePage, StartForm } from './pages/ProfilePage.tsx';
 
 const TABS = [
   { to: '/', label: 'Portefeuille', icon: Wallet },
+  { to: '/profil', label: 'Profil', icon: UserRound },
   { to: '/marche', label: 'Marché', icon: ChartCandlestick },
   { to: '/journal', label: 'Journal', icon: List },
   { to: '/methode', label: 'Méthode', icon: BookOpen },
@@ -74,19 +77,8 @@ function Shell() {
 
       <main className="pt-6 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pt-10 md:pb-20">
         <Routes>
-          <Route
-            path="/"
-            element={
-              empty ? (
-                <div className="max-w-md">
-                  <PageTitle>Ouvrir un compte</PageTitle>
-                  <NewAccountForm onDone={() => {}} />
-                </div>
-              ) : (
-                <PortfolioPage onOpenStock={openStock} onShowOrders={() => navigate('/journal')} />
-              )
-            }
-          />
+          <Route path="/" element={empty ? <StartForm /> : <PortfolioPage onOpenStock={openStock} onShowOrders={() => navigate('/journal')} />} />
+          <Route path="/profil" element={<ProfilePage />} />
           <Route path="/marche" element={<MarketPage onOpenStock={openStock} />} />
           <Route path="/journal" element={<JournalPage onOpenStock={openStock} />} />
           <Route path="/methode" element={<MethodPage />} />
@@ -95,7 +87,7 @@ function Shell() {
       </main>
 
       <nav aria-label="Menu principal" className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-page pb-[env(safe-area-inset-bottom)] md:hidden">
-        <ul className="mx-auto grid max-w-md grid-cols-4">
+        <ul className="mx-auto grid max-w-md grid-cols-5">
           {TABS.map(({ to, label, icon: Icon }) => (
             <li key={to}>
               <NavLink to={to} end className={({ isActive }) => cx('flex h-[60px] flex-col items-center justify-center gap-1 text-tiny font-medium transition-colors', isActive ? 'text-ink' : 'text-ink-3')}>
@@ -109,7 +101,6 @@ function Shell() {
 
       {symbol && <StockSheet key={symbol} symbol={symbol} onClose={closeStock} />}
       {accountsOpen && <AccountsSheet onClose={() => setAccountsOpen(false)} />}
-      <PasswordGate />
     </div>
   );
 }
@@ -118,7 +109,11 @@ export function App() {
   return (
     <BrowserRouter>
       <AccountProvider>
-        <Shell />
+        <Routes>
+          <Route path="/formulaire" element={<FormPage />} />
+          <Route path="*" element={<Shell />} />
+        </Routes>
+        <PasswordGate />
       </AccountProvider>
     </BrowserRouter>
   );

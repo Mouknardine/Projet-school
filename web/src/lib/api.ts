@@ -1,5 +1,6 @@
 // Client de l'API du serveur.
 
+import type { Answers } from '../../../shared/profile.ts';
 import { storage } from './storage.ts';
 import type { AppConfig, BotDetail, BotListItem, BotStatus, ChartRange, EquityPoint, LogEntry, MarketOverview, NewsOverview, StockDetail, Trade } from '../../../shared/types.ts';
 
@@ -52,8 +53,8 @@ export const api = {
   config: () => request<AppConfig>('GET', '/config'),
   bots: () => request<BotListItem[]>('GET', '/bots'),
   bot: (id: number) => request<BotDetail>('GET', `/bots/${id}`),
-  createBot: (input: { name: string; initialCapital: number; maxLossPct: number }) => request<BotDetail>('POST', '/bots', input),
-  updateBot: (id: number, patch: { status?: BotStatus; name?: string }) => request<BotDetail>('PATCH', `/bots/${id}`, patch),
+  createBot: (input: { name: string; initialCapital: number; answers: Answers }) => request<BotDetail>('POST', '/bots', input),
+  updateBot: (id: number, patch: { status?: BotStatus; name?: string; answers?: Answers }) => request<BotDetail>('PATCH', `/bots/${id}`, patch),
   deleteBot: (id: number) => request<void>('DELETE', `/bots/${id}`),
   closePosition: (id: number, symbol: string) => request<BotDetail>('POST', `/bots/${id}/positions/${encodeURIComponent(symbol)}/close`),
   trades: (id: number) => request<Trade[]>('GET', `/bots/${id}/trades`),

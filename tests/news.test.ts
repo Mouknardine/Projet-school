@@ -55,7 +55,7 @@ async function repoWithBot(overrides: Record<string, unknown> = {}): Promise<{ r
       initialCapital: 10_000,
       symbols: [],
       strategy: 'momentum',
-      params: { ...RULE },
+      params: { ...RULE, profile: 5 },
       positionSizePct: 12.5,
       stopLossPct: 8,
       takeProfitPct: 0,

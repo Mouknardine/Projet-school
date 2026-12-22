@@ -38,6 +38,9 @@ describe('la règle « Force du moment »', () => {
     assert.ok(Math.abs(m.trend - (49 * 100 + 120) / 50) < 1e-9);
     assert.ok(Math.abs(m.short - (9 * 100 + 120) / 10) < 1e-9);
     assert.equal(measure(closes.slice(1), RULE), null); // historique trop court
+    // L'agitation : une action qui fait +2 % puis −2 % chaque jour bouge d'environ 2 % un jour normal.
+    const zigzag = Array.from({ length: 127 }, (_, i) => (i % 2 ? 102 : 100));
+    assert.ok(Math.abs(measure(zigzag, RULE)!.swing - 2) < 0.05);
   });
 
   it("n'achète pas une action qui vient de se retourner", () => {
@@ -49,7 +52,7 @@ describe('la règle « Force du moment »', () => {
   });
 
   it('classe les actions en hausse, de la plus forte à la plus faible', () => {
-    const base = { price: 110, trend: 100, short: 105 };
+    const base = { price: 110, trend: 100, short: 105, swing: 2 };
     const rows = rankRows([
       { symbol: 'A', ...base, strength: 10 },
       { symbol: 'B', ...base, strength: 90, price: 90 },
@@ -65,7 +68,7 @@ describe('la règle « Force du moment »', () => {
   });
 
   // NVDA, AMD, MU : puces. AAPL, MSFT : tech. JPM : finance.
-  const rows = ['NVDA', 'AMD', 'MU', 'AAPL', 'MSFT', 'JPM'].map((symbol, i) => ({ symbol, rank: i + 1 }));
+  const rows = ['NVDA', 'AMD', 'MU', 'AAPL', 'MSFT', 'JPM'].map((symbol, i) => ({ symbol, rank: i + 1, swing: 6 - i }));
   const pick = (over: Partial<Parameters<typeof choose>[0]>) =>
     choose({ rows, params: RULE, held: [], excluded: new Set(), free: 8, ...over }).map((p) => (p.blocked ? `!${p.symbol}` : p.symbol));
 
@@ -84,8 +87,14 @@ describe('la règle « Force du moment »', () => {
     assert.deepEqual(pick({ isBlocked: (s) => s === 'NVDA', free: 2 }), ['!NVDA', 'AMD', 'MU']);
   });
 
+  it('un profil prudent saute les actions trop agitées', () => {
+    // Agitation : NVDA 6 % par jour, AMD 5, MU 4, AAPL 3, MSFT 2, JPM 1.
+    assert.deepEqual(pick({ params: { ...RULE, maxSwing: 4 } }), ['MU', 'AAPL', 'MSFT', 'JPM']);
+    assert.deepEqual(pick({ params: { ...RULE, maxSwing: 2.5 }, free: 1 }), ['MSFT']);
+  });
+
   it("s'arrête à la première action qui n'est plus en hausse", () => {
-    assert.deepEqual(pick({ rows: [{ symbol: 'NVDA', rank: 1 }, { symbol: 'AAPL', rank: null }] }), ['NVDA']);
+    assert.deepEqual(pick({ rows: [{ symbol: 'NVDA', rank: 1, swing: 2 }, { symbol: 'AAPL', rank: null, swing: 2 }] }), ['NVDA']);
   });
 });
 

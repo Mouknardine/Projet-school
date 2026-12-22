@@ -9,13 +9,17 @@ Le site : <https://projet-school-one.vercel.app>
 
 ## Ce que fait l'application
 
+- **Formulaire et profil** : tout commence par dix questions. Elles donnent un profil de risque, de 1 (très prudent) à 5 (audacieux),
+  et ce profil règle le bot. Sans formulaire rempli, un compte n'achète rien. On peut le refaire quand on veut.
 - **Portefeuille** : la valeur du compte et sa courbe à côté du S&P 500, les positions avec leur durée et leur stop, les achats prévus.
 - **Marché** : les 423 actions dans l'ordre où le bot les classe. Chaque action a sa fiche : graphique en chandeliers, conditions
   d'achat remplies ou non, note des news, ordres du bot.
 - **Journal** : tous les ordres avec leur raison et le détail des frais, toutes les décisions, les notes de l'IA chaque soir, les
   chiffres clés (ventes gagnantes, gain et perte moyens, plus grosse baisse, volatilité, frais) et des fichiers pour Excel.
-- **Méthode** : la règle en quatre étapes, son résultat sur le passé (2018 à 2026) et ce que coûtent les ordres selon la banque.
-- **Comptes** : ouvrir un compte demande un nom, un capital et une perte maximale. On peut mettre le bot en pause ou vendre soi-même.
+- **Méthode** : la règle en cinq étapes, les cinq profils, leur résultat sur le passé (2018 à 2026) et ce que coûtent les ordres selon la
+  banque.
+- **Comptes** : ouvrir un compte passe toujours par le formulaire, puis demande un nom et un capital. On peut mettre le bot en pause ou
+  vendre soi-même.
 
 Le site s'installe sur le téléphone comme une application (manifeste web).
 
@@ -45,23 +49,46 @@ npm start          # serveur + dashboard sur http://localhost:3001
 
 ```mermaid
 flowchart LR
-    A[22 h 10<br/>tri des 423 actions] --> B[22 h 30<br/>l'IA note les news]
+    P[Formulaire<br/>profil de 1 à 5] --> A[22 h 10<br/>tri des 423 actions] --> B[22 h 30<br/>l'IA note les news]
     B --> C[À l'ouverture<br/>achats]
     C --> D[Chaque minute<br/>stop et durée]
     D --> A
 ```
+
+### Le formulaire et le profil
+
+Les questions et le calcul sont dans `shared/profile.ts`. Le serveur refait toujours le calcul à partir des réponses. Trois parties
+donnent chacune un niveau de 1 à 5, et **le plus bas des trois devient le profil** :
+
+- la **situation** (quand l'argent sera nécessaire, part des économies, réserve pour les imprévus) : chaque réponse fixe un maximum ;
+- le **caractère** (objectif, réaction à une baisse, résultat préféré, perte maximale) : des points de 0 à 12 ;
+- les **connaissances** (expérience et deux questions de quiz) : un débutant ne peut pas être « Audacieux ».
+
+| Profil | Places | Agitation maximale d'une action | Perte maximale du compte | 12 semaines, 8 fois sur 10 | Par an, 2018 à 2026 |
+|---|---|---|---|---|---|
+| 1 Très prudent | 2 (1 si marché faible) | 2,5 % par jour | 5 % | −3,8 à +5,2 % | +0,2 % |
+| 2 Prudent | 3 (2) | 3 % par jour | 10 % | −4,9 à +7,2 % | +1,4 % |
+| 3 Équilibré | 4 (2) | 4 % par jour | 15 % | −7,0 à +9,5 % | +2,1 % |
+| 4 Dynamique | 6 (3) | 5 % par jour | 20 % | −7,1 à +14,9 % | +11,1 % |
+| 5 Audacieux | 8 (4) | sans limite | 30 % | −10,7 à +29,3 % | +18,2 % |
+
+Chaque place vaut un huitième du compte : un profil prudent garde donc surtout des liquidités. L'agitation est l'écart-type des variations
+quotidiennes sur 50 jours. La perte maximale est plus basse si la personne l'a demandé dans le formulaire.
+
+### La règle
 
 La règle s'appelle « Force du moment ». Elle est dans `server/trading/rule.ts`, et la même sert en direct et dans le test sur le passé.
 
 1. **Le tri du soir.** Après la fermeture de New York, le bot prend la clôture de chaque action. Il garde celles qui montent : cours
    plus haut qu'il y a 126 jours de bourse (6 mois), au-dessus de sa moyenne de 50 jours et de sa moyenne de 10 jours. Il les classe
    de la plus forte hausse sur 6 mois à la plus faible.
-2. **Les achats.** Le lendemain, dès que la bourse de l'action ouvre, il remplit ses places libres avec les premières du classement :
-   8 places de même taille, 2 actions au plus par secteur, et 5 jours d'attente avant de racheter une action vendue. Une note
+2. **Les achats.** Le lendemain, dès que la bourse de l'action ouvre, il remplit ses places libres avec les premières du classement que le
+   profil accepte : 2 à 8 places de même taille, 2 actions au plus par secteur, et 5 jours d'attente avant de racheter une action vendue. Une note
    « négative » de l'IA bloque l'achat, et la suivante du classement prend la place.
-3. **Le marché.** Quand le S&P 500 est sous sa moyenne de 100 jours, le bot se limite à 4 places. Le reste est gardé en liquidités.
+3. **Le marché.** Quand le S&P 500 est sous sa moyenne de 100 jours, le bot n'utilise que la moitié de ses places. Le reste est gardé en
+   liquidités.
 4. **Les ventes.** Une action qui perd 8 % est vendue tout de suite. Les autres sont vendues après 10 jours de bourse.
-5. **La protection.** Si le compte perd plus que la limite choisie à l'ouverture, le bot vend tout et se met en pause.
+5. **La protection.** Si le compte perd plus que la limite du profil, le bot vend tout et se met en pause.
 
 Chaque ordre paie ses vrais frais (barème d'Interactive Brokers) : courtage, change au taux du moment, taxe française, frais SEC et FINRA.
 Les barèmes de Yuh, Swissquote et PostFinance servent à la comparaison. Tarifs relevés le 12.10.2026, sources dans
@@ -91,15 +118,16 @@ modèles proposés (environ 0,8 centime avec le modèle par défaut, `Qwen/Qwen3
 
 ### Le test sur le passé
 
-`npm run backtest` rejoue la règle sur les cours de 2018 à aujourd'hui, frais compris, et écrit le résultat affiché dans la page
+`npm run backtest` rejoue la règle, pour chacun des cinq profils, sur les cours de 2018 à aujourd'hui, frais compris, et écrit le résultat affiché dans la page
 Méthode (`web/src/data/backtest.json`). Le bot décide avec la clôture d'un jour et achète à l'ouverture du suivant. Chaque résultat est la
 médiane de 10 dates de départ. Les cours sont gardés dans `data/history` (`npm run backtest -- --fresh` les télécharge à nouveau).
 
-Au 22.12.2026, la règle donne +18,2 % par an avec Interactive Brokers, contre +10,3 % pour le S&P 500 en francs. À lire avec prudence :
+Au 22.12.2026, le profil le plus audacieux donne +18,2 % par an avec Interactive Brokers, contre +10,3 % pour le S&P 500 en francs. Les
+profils prudents perdent moins au pire moment (8 % pour « Très prudent »), mais font moins bien que l'indice. À lire avec prudence :
 
-- l'essentiel vient de deux années (2020 et 2024) ; sans les 20 meilleures ventes, il reste +5,9 % par an ;
+- l'essentiel vient de deux années (2020 et 2024) ; sans les 20 actions qui ont le plus monté, il reste +5,9 % par an ;
 - la liste d'actions est celle d'aujourd'hui, donc avec des entreprises qui ont réussi depuis (biais du survivant) ;
-- le compte aurait perdu jusqu'à 33 % depuis son sommet ;
+- le compte « Audacieux » aurait perdu jusqu'à 33 % depuis son sommet ;
 - avec les tarifs de Yuh, Swissquote ou PostFinance, la même règle perd de l'argent chaque année.
 
 ## Architecture
@@ -125,6 +153,7 @@ server/                      Serveur (TypeScript), fonctionne sous Node.js et so
   trading/portfolio.ts       taille des ordres, stop, résultat d'une vente
   trading/stats.ts           volatilité et baisse maximale
   trading/summary.ts         chiffres clés du compte
+shared/profile.ts            le formulaire, le calcul du profil et ses réglages
 shared/universe.ts           les 423 actions : nom, secteur, bourse
 shared/types.ts              types communs au serveur et au site
 scripts/backtest.ts          lance le test sur le passé
@@ -143,9 +172,9 @@ En ligne, elles sont dans la base Postgres de Supabase.
 | GET | `/api/market` | les 423 actions : cours, variation du jour, force, rang, note des news |
 | GET | `/api/stocks/:symbol?range=` | une action : bougies (`1d`, `5d`, `1mo`, `6mo`, `1y`), moyenne de 50 jours, mesures, note |
 | GET | `/api/bots` | les comptes et leurs chiffres clés |
-| POST | `/api/bots` | ouvrir un compte : `{"name", "initialCapital", "maxLossPct"}` |
+| POST | `/api/bots` | ouvrir un compte : `{"name", "initialCapital", "answers"}` (toutes les réponses du formulaire) |
 | GET | `/api/bots/:id` | un compte : résumé, positions, achats prévus |
-| PATCH | `/api/bots/:id` | pause, reprise, nouveau nom |
+| PATCH | `/api/bots/:id` | pause, reprise, nouveau nom, nouveau formulaire (`answers`) |
 | DELETE | `/api/bots/:id` | supprimer |
 | POST | `/api/bots/:id/positions/:symbol/close` | vendre une position à la main |
 | GET | `/api/bots/:id/trades` · `/trades.csv` | les ordres |
@@ -226,7 +255,7 @@ docker run -d -p 3001:3001 -v tradebot-data:/data -e ADMIN_PASSWORD=choisissez-u
 ## Tests
 
 ```bash
-npm test          # règle, moteur du bot, frais, calcul des ordres, test sur le passé, news, lecture des cours
+npm test          # formulaire, règle, moteur du bot, frais, calcul des ordres, test sur le passé, news, lecture des cours
 npm run typecheck
 ```
 

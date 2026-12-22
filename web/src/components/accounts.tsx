@@ -1,14 +1,16 @@
-// Les comptes : en changer, en ouvrir un, le mettre en pause, le renommer, le supprimer. Et le mot de passe.
+// Les comptes : en changer, le mettre en pause, le renommer, le supprimer. Et le mot de passe.
 
 import { Check, ChevronLeft } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
+import { PROFILES, profileOf } from '../../../shared/profile.ts';
 import type { BotListItem } from '../../../shared/types.ts';
 import { useAccount } from '../lib/account.tsx';
 import { api, onPasswordNeeded } from '../lib/api.ts';
 import { nbsp, num } from '../lib/format.ts';
-import { Button, Choices, cx, ErrorNote, Percent, Sheet, useAction } from './ui.tsx';
+import { Button, cx, ErrorNote, Percent, Sheet, useAction } from './ui.tsx';
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block">
       <span className="text-body font-medium">{label}</span>
@@ -17,46 +19,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
     </label>
   );
 }
-const INPUT = 'h-12 w-full rounded-xl bg-raised px-4 text-base placeholder:text-ink-3';
-
-const LOSSES = ['10', '20', '30', '50'];
-
-export function NewAccountForm({ onDone }: { onDone: () => void }) {
-  const { select, reload } = useAccount();
-  const { busy, error, run } = useAction();
-  const [name, setName] = useState('');
-  const [capital, setCapital] = useState("10'000");
-  const [maxLoss, setMaxLoss] = useState('20');
-  const amount = Number(capital.replace(/[^\d.]/g, ''));
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    run(async () => {
-      const created = await api.createBot({ name: name.trim() || 'Trading', initialCapital: amount, maxLossPct: Number(maxLoss) });
-      select(created.bot.id);
-      reload();
-      onDone();
-    });
-  };
-  return (
-    <form onSubmit={submit} className="space-y-6 pt-2">
-      <Field label="Nom">
-        <input name="nom" value={name} onChange={(e) => setName(e.target.value)} placeholder="Trading" maxLength={40} autoComplete="off" className={INPUT} />
-      </Field>
-      <Field label="Capital fictif, en CHF" hint="Au moins 1'000 CHF. Plus le compte est petit, plus les frais pèsent.">
-        <input name="capital" value={capital} onChange={(e) => setCapital(e.target.value)} onBlur={() => amount && setCapital(num(amount, 0))} inputMode="numeric" autoComplete="off" className={cx(INPUT, 'num')} />
-      </Field>
-      <div>
-        <p className="text-body font-medium">Perte maximale</p>
-        <Choices className="mt-2" label="Perte maximale" value={maxLoss} onChange={setMaxLoss} options={LOSSES.map((l) => ({ id: l, label: `${l}\u00a0%` }))} />
-        <p className="num mt-2 text-note leading-relaxed text-ink-3">{nbsp(`Si le compte descend à ${num(amount * (1 - Number(maxLoss) / 100), 0)} CHF, le bot vend tout et s'arrête.`)}</p>
-      </div>
-      {error && <ErrorNote>{error}</ErrorNote>}
-      <Button type="submit" kind="primary" className="w-full" busy={busy} disabled={!(amount >= 1000)}>
-        {busy ? 'Ouverture en cours' : 'Ouvrir le compte'}
-      </Button>
-    </form>
-  );
-}
+export const INPUT = 'h-12 w-full rounded-xl bg-raised px-4 text-base placeholder:text-ink-3';
 
 function Settings({ onDone }: { onDone: () => void }) {
   const { detail, update, reload } = useAccount();
@@ -128,13 +91,15 @@ function Settings({ onDone }: { onDone: () => void }) {
 }
 
 function AccountRow({ item, active, onSelect }: { item: BotListItem; active: boolean; onSelect: () => void }) {
+  const profile = profileOf(item.bot);
+  const opened = `ouvert le ${new Date(item.bot.createdAt).toLocaleDateString('fr-CH')}`;
   return (
     <li className="border-t border-line">
       <button type="button" onClick={onSelect} aria-current={active || undefined} className="flex w-full items-center gap-3 py-3.5 text-left">
         <span className={cx('grid size-6 shrink-0 place-items-center rounded-full', active ? 'bg-ink text-page' : 'bg-raised')}>{active && <Check className="size-3.5" strokeWidth={3} aria-hidden />}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body font-medium">{item.bot.name}</span>
-          <span className="block text-note text-ink-3">{item.bot.status === 'running' ? `Ouvert le ${new Date(item.bot.createdAt).toLocaleDateString('fr-CH')}` : 'En pause'}</span>
+          <span className="block text-note text-ink-3">{item.bot.status !== 'running' ? 'En pause' : profile ? `${PROFILES[profile.level].name}, ${opened}` : opened.replace('o', 'O')}</span>
         </span>
         <span className="num text-right">
           <span className="block text-body font-medium">{num(item.summary.equity)}</span>
@@ -147,29 +112,28 @@ function AccountRow({ item, active, onSelect }: { item: BotListItem; active: boo
 
 export function AccountsSheet({ onClose }: { onClose: () => void }) {
   const { accounts = [], detail, select } = useAccount();
-  const [view, setView] = useState<'list' | 'new' | 'settings'>('list');
+  const navigate = useNavigate();
+  const [view, setView] = useState<'list' | 'settings'>('list');
   const groups = [
     { title: null, items: accounts.filter((a) => a.bot.strategy === 'momentum') },
     { title: 'Anciens placements', items: accounts.filter((a) => a.bot.strategy !== 'momentum') },
   ];
-  const title = { list: 'Comptes', new: 'Nouveau compte', settings: detail?.bot.name ?? 'Réglages' }[view];
   return (
     <Sheet
       onClose={onClose}
       title={
         view === 'list' ? (
-          title
+          'Comptes'
         ) : (
           <span className="flex items-center gap-1">
             <button type="button" onClick={() => setView('list')} aria-label="Retour aux comptes" className="-ml-3 grid size-11 shrink-0 place-items-center rounded-full text-ink-2 hover:text-ink">
               <ChevronLeft className="size-5" aria-hidden />
             </button>
-            <span className="truncate">{title}</span>
+            <span className="truncate">{detail?.bot.name}</span>
           </span>
         )
       }
     >
-      {view === 'new' && <NewAccountForm onDone={onClose} />}
       {view === 'settings' && <Settings onDone={onClose} />}
       {view === 'list' && (
         <>
@@ -195,7 +159,14 @@ export function AccountsSheet({ onClose }: { onClose: () => void }) {
               ),
           )}
           <div className="flex gap-2 border-t border-line pt-5">
-            <Button kind="primary" className="flex-1" onClick={() => setView('new')}>
+            <Button
+              kind="primary"
+              className="flex-1"
+              onClick={() => {
+                onClose();
+                navigate('/formulaire');
+              }}
+            >
               Nouveau compte
             </Button>
             {detail && (

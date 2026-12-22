@@ -61,6 +61,10 @@ export interface RuleParams {
   maxDays: number;
   /** Jours de bourse d'attente avant de racheter une action qu'on vient de vendre. */
   restDays: number;
+  /** Part du compte placée dans chaque action (en %). */
+  positionPct: number;
+  /** Agitation maximale d'une action achetée (en % par jour). 0 = pas de limite. */
+  maxSwing: number;
 }
 
 export interface BotConfig {
@@ -177,6 +181,8 @@ export interface ScanRow {
   /** Cours moyen des 50 et des 10 derniers jours. */
   trend: number;
   short: number;
+  /** L'agitation : de combien le cours bouge un jour normal (écart-type des 50 derniers jours, en %). */
+  swing: number;
   /** Place dans le classement des actions achetables (null : le cours est sous une de ses moyennes). */
   rank: number | null;
 }
@@ -339,6 +345,7 @@ export interface MarketRow {
   marketOpen: boolean;
   spark: number[];
   strength: number | null;
+  swing: number | null;
   rank: number | null;
   rating: NewsRating | null;
 }

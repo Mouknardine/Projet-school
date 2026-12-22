@@ -1,5 +1,5 @@
 // Le moteur du bot en direct. Toutes les 60 secondes, pour chaque bot :
-//   1. le matin (dès 7 h), il décide les achats du jour à partir du tri de la veille et des notes des news ;
+//   1. le matin (dès 7 h), il décide les achats du jour à partir du tri de la veille, du profil et des notes des news ;
 //   2. il lit les cours réels de ses positions et des actions à acheter ;
 //   3. il vend : limite de perte du compte, stop de chaque position, durée maximale ;
 //   4. il achète les actions prévues dès que leur bourse ouvre ;
@@ -7,7 +7,8 @@
 //
 // Les anciens placements (« buy_hold ») passent par le même chemin, mais ne connaissent que la limite de perte.
 
-import type { Bot, Pick, Plan, RuleParams, Scan, TradeTrigger } from '../../shared/types.ts';
+import type { Bot, Pick, Plan, Scan, TradeTrigger } from '../../shared/types.ts';
+import { profileOf } from '../../shared/profile.ts';
 import { stockOf } from '../../shared/universe.ts';
 import { fxRate, fxSymbol, getChart, getQuotes, type LiveQuote, type Split } from '../market/yahoo.ts';
 import { activeNotes, noteSentence } from '../news/analysis.ts';
@@ -15,7 +16,7 @@ import type { BotState, PositionRow, Repo } from '../repo.ts';
 import { addDays, isWeekday, previousWeekday, shortDay, swissTime, weekdaysBetween } from '../time.ts';
 import { costsSummary, orderCosts } from './costs.ts';
 import { sizeOrder, stopLossPrice } from './portfolio.ts';
-import { buyReason, choose, MARKET_INDEX, protectionReason, RULE, slotsFor, stopReason, timeReason } from './rule.ts';
+import { buyReason, choose, MARKET_INDEX, protectionReason, ruleOf, slotsFor, stopReason, timeReason } from './rule.ts';
 import { ensureScan, scanIfDue, type FetchQuotes } from './scan.ts';
 
 /** Ce dont le moteur a besoin de l'extérieur : remplacé par des données fixes dans les tests. */
@@ -36,8 +37,6 @@ const qtyStr = (q: number) => (Number.isInteger(q) ? String(q) : q.toFixed(4));
 const rateStr = (from: string, to: string, fx: number) => (from === to ? '' : ` (1 ${from} = ${fx.toFixed(4)} ${to})`);
 const nameOf = (symbol: string, fallback = symbol) => stockOf(symbol)?.name ?? fallback;
 const dayOf = (t: number) => swissTime(t).day;
-
-export const ruleOf = (bot: Bot): RuleParams => ({ ...RULE, ...bot.params });
 
 /** Cours d'une action : prix dans sa devise et taux de change vers la devise du compte. */
 export interface MarketPrice {
@@ -187,7 +186,8 @@ export async function draftPlan(repo: Repo, bot: Bot, scan: Scan, day: string, n
   const slots = slotsFor(params, scan.market.ok);
   const free = Math.max(0, slots - staying.length);
   const base = { day, scanDay: scan.day, marketOk: scan.market.ok, slots, free };
-  if (free === 0) return { ...base, picks: [] };
+  // Sans formulaire rempli, le bot ne sait pas quel risque prendre : il n'achète rien.
+  if (free === 0 || !profileOf(bot)) return { ...base, picks: [] };
 
   const resting = (await repo.listTrades(bot.id))
     .filter((t) => t.side === 'SELL' && weekdaysBetween(dayOf(t.time), day) <= params.restDays)
@@ -234,7 +234,7 @@ async function planTheDay(repo: Repo, bot: Bot, state: BotState, deps: EngineDep
   const list = (status: Pick['status']) => plan.picks.filter((p) => p.status === status).map((p) => `${p.name} (n° ${p.rank})`).join(', ');
   const market = plan.marketOk
     ? ''
-    : ` Marché faible : le S&P 500 (${scan.market.price.toFixed(0)}) est sous sa moyenne des ${ruleOf(bot).marketDays} derniers jours (${scan.market.average.toFixed(0)}), le bot se limite à ${plan.slots} positions.`;
+    : ` Marché faible : le S&P 500 (${scan.market.price.toFixed(0)}) est sous sa moyenne des ${ruleOf(bot).marketDays} derniers jours (${scan.market.average.toFixed(0)}), le bot se limite à ${plan.slots} position${plan.slots > 1 ? 's' : ''}.`;
   const buys = plan.free === 0 ? 'aucun achat, toutes les places sont prises' : `${plan.free} place${plan.free > 1 ? 's' : ''} libre${plan.free > 1 ? 's' : ''}, achats prévus : ${list('pending') || 'aucun'}`;
   await repo.insertLog(bot.id, 'signal', null, `Plan du jour, d'après le tri du ${shortDay(plan.scanDay)} : ${buys}.${market}`, now);
   for (const p of plan.picks) if (p.status === 'blocked') await repo.insertLog(bot.id, 'signal', p.symbol, `Achat de ${p.name} bloqué par les news. ${p.reason}`, now);
@@ -335,7 +335,7 @@ export async function tickBot(repo: Repo, botId: number, given: Partial<EngineDe
     const errors: string[] = [];
 
     // 1. Les achats du jour.
-    if (trading && running && !state.protection) {
+    if (trading && running && !state.protection && profileOf(bot)) {
       try {
         await planTheDay(repo, bot, state, deps);
       } catch (err) {
@@ -449,7 +449,7 @@ export async function tickAllBots(repo: Repo): Promise<{ bots: number; errors: s
 
 /** Le plan à montrer : celui d'aujourd'hui, puis, dès que le tri du soir est fait, le projet pour la prochaine séance. */
 export async function visiblePlan(repo: Repo, bot: Bot, state: BotState, now: number): Promise<{ plan: Plan | null; draft: boolean }> {
-  if (bot.strategy !== 'momentum' || bot.status !== 'running' || state.protection) return { plan: null, draft: false };
+  if (!profileOf(bot) || bot.status !== 'running' || state.protection) return { plan: null, draft: false };
   const scan = await repo.latestScan();
   if (!scan || (state.plan && scan.day < state.plan.day)) return { plan: state.plan ?? null, draft: false };
   return { plan: await draftPlan(repo, bot, scan, nextSession(now, state), now), draft: true };

@@ -194,6 +194,9 @@ export function createPostgresRepo(sql: Sql): Repo {
     async setBotName(id, name) {
       await sql`update bots set name = ${name} where id = ${id}`;
     },
+    async setBotProfile(id, params, maxLossPct) {
+      await sql`update bots set params = ${json(params)}::jsonb, max_loss_pct = ${maxLossPct} where id = ${id}`;
+    },
     async setCash(id, cash) {
       await sql`update bots set cash = ${cash} where id = ${id}`;
     },

@@ -4,8 +4,8 @@ import type { Bot, BotSummary, Position } from '../../shared/types.ts';
 import { stockOf } from '../../shared/universe.ts';
 import type { BotState, Repo } from '../repo.ts';
 import { swissTime, weekdaysBetween } from '../time.ts';
-import { ruleOf } from './engine.ts';
 import { stopLossPrice } from './portfolio.ts';
+import { ruleOf } from './rule.ts';
 import { yearlyVolatilityPct } from './stats.ts';
 
 export async function positionsView(repo: Repo, bot: Bot, state: BotState, now: number): Promise<Position[]> {

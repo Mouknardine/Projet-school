@@ -7,6 +7,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { LEVELS, PROFILES, type Profile } from '../shared/profile.ts';
 import type { BrokerId } from '../shared/types.ts';
 import { UNIVERSE } from '../shared/universe.ts';
 import { BROKER_LIST } from '../server/trading/costs.ts';
@@ -63,9 +64,12 @@ function years(world: World) {
   return all.map((year) => ({ year, start: world.days.findIndex((d) => d >= `${year}-01-01`), end: world.days.findLastIndex((d) => d < `${year + 1}-01-01`) }));
 }
 
-function yearlyResults(world: World, broker: BrokerId, without?: ReadonlySet<string>) {
+/** Les réglages d'un profil, pour rejouer la règle comme le bot la suit. */
+const settingsOf = (p: Profile) => ({ profile: p.settings, maxLossPct: p.maxLossPct, stopLossPct: STOP_LOSS_PCT });
+
+function yearlyResults(world: World, broker: BrokerId, profile: Profile, without?: ReadonlySet<string>) {
   return years(world).map(({ year, start, end }) => {
-    const runs = Array.from({ length: STARTS }, (_, i) => replay(world, { start: start + i, end, capital: CAPITAL, broker, stopLossPct: STOP_LOSS_PCT, without }));
+    const runs = Array.from({ length: STARTS }, (_, i) => replay(world, { start: start + i, end, capital: CAPITAL, broker, without, ...settingsOf(profile) }));
     const mid = (pick: (r: (typeof runs)[number]) => number) => median(runs.map(pick));
     return {
       year,
@@ -90,8 +94,6 @@ const [market, usd, eur] = await Promise.all([MARKET_INDEX, 'USDCHF=X', 'EURCHF=
 if (!market || !usd || !eur) throw new Error('Indice ou taux de change introuvable');
 const world = buildWorld(histories, market, { USD: usd, EUR: eur }, RULE, `${FIRST_YEAR - 1}-12-15`);
 
-const byYear = yearlyResults(world, 'ibkr');
-
 // Les actions qui ont le plus monté sur toute la période : le bot ne pouvait pas savoir qu'elles seraient dans notre liste.
 const growth = histories
   .map((h) => {
@@ -100,17 +102,39 @@ const growth = histories
   })
   .sort((a, b) => b.x - a.x);
 const best = new Set(growth.slice(0, 20).map((g) => g.symbol));
-
-const windows: { botPct: number; indexPct: number }[] = [];
 const first = world.days.findIndex((d) => d >= `${FIRST_YEAR}-01-01`);
-for (let start = first; start + WINDOW_DAYS <= world.days.length; start += 5) {
-  const end = start + WINDOW_DAYS - 1;
-  const r = replay(world, { start, end, capital: CAPITAL, broker: 'ibkr', stopLossPct: STOP_LOSS_PCT });
-  windows.push({ botPct: r.returnPct, indexPct: (world.index[end] / world.index[start - 1] - 1) * 100 });
+
+/** Toutes les périodes de douze semaines, une par semaine de départ. */
+function twelveWeeks(profile: Profile) {
+  const returns: number[] = [];
+  let stopped = 0;
+  for (let start = first; start + WINDOW_DAYS <= world.days.length; start += 5) {
+    const r = replay(world, { start, end: start + WINDOW_DAYS - 1, capital: CAPITAL, broker: 'ibkr', ...settingsOf(profile) });
+    returns.push(r.returnPct);
+    if (r.stoppedOn) stopped++;
+  }
+  const sorted = returns.sort((a, b) => a - b);
+  const at = (q: number) => r1(sorted[Math.floor(q * (sorted.length - 1))]);
+  const share = (n: number) => Math.round((n / sorted.length) * 100);
+  return { count: sorted.length, gainShare: share(sorted.filter((r) => r > 0).length), stoppedShare: share(stopped), worst: at(0), low: at(0.1), median: at(0.5), high: at(0.9), best: at(1) };
 }
-const sorted = windows.map((w) => w.botPct).sort((a, b) => a - b);
-const share = (n: number) => Math.round((n / windows.length) * 100);
-const at = (q: number) => sorted[Math.floor(q * (sorted.length - 1))];
+
+const profiles = LEVELS.map((level) => {
+  const profile = PROFILES[level];
+  const byYear = yearlyResults(world, 'ibkr', profile);
+  return {
+    level,
+    years: byYear.map((y) => ({ year: y.year, botPct: r1(y.botPct), indexPct: r1(y.indexPct), drawdownPct: r1(y.drawdownPct), fees: Math.round(y.fees), orders: Math.round(y.orders), winRatePct: Math.round(y.winRatePct) })),
+    perYearPct: r1(perYear(byYear.map((y) => y.botPct))),
+    /** La même règle sans les 20 actions qui ont le plus monté depuis le début du test. */
+    withoutBestPerYearPct: r1(perYear(yearlyResults(world, 'ibkr', profile, best).map((y) => y.botPct))),
+    windows: twelveWeeks(profile),
+    brokers: BROKER_LIST.map((b) => {
+      const rows = b.id === 'ibkr' ? byYear : yearlyResults(world, b.id, profile);
+      return { id: b.id, name: b.name, source: b.source, perYearPct: r1(perYear(rows.map((y) => y.botPct))), feesPerYear: Math.round(median(rows.map((y) => y.fees))) };
+    }),
+  };
+});
 
 const result = {
   madeOn: swissTime(Date.now()).day,
@@ -118,26 +142,16 @@ const result = {
   to: world.days[world.days.length - 1],
   stocks: histories.length,
   capital: CAPITAL,
-  years: byYear.map((y) => ({ year: y.year, botPct: r1(y.botPct), indexPct: r1(y.indexPct), drawdownPct: r1(y.drawdownPct), fees: Math.round(y.fees), orders: Math.round(y.orders), winRatePct: Math.round(y.winRatePct) })),
-  perYearPct: r1(perYear(byYear.map((y) => y.botPct))),
-  indexPerYearPct: r1(perYear(byYear.map((y) => y.indexPct))),
-  /** La même règle sans les 20 actions qui ont le plus monté depuis le début du test. */
-  withoutBestPerYearPct: r1(perYear(yearlyResults(world, 'ibkr', best).map((y) => y.botPct))),
-  windows: {
-    count: windows.length,
-    gainShare: share(windows.filter((w) => w.botPct > 0).length),
-    beatShare: share(windows.filter((w) => w.botPct > w.indexPct).length),
-    worst: r1(sorted[0]),
-    low: r1(at(0.1)),
-    median: r1(median(sorted)),
-    high: r1(at(0.9)),
-    best: r1(sorted[sorted.length - 1]),
-  },
-  brokers: BROKER_LIST.map((b) => {
-    const rows = b.id === 'ibkr' ? byYear : yearlyResults(world, b.id);
-    return { id: b.id, name: b.name, fees: b.fees.filter((f) => !f.startsWith('Cryptos')), source: b.source, perYearPct: r1(perYear(rows.map((y) => y.botPct))), feesPerYear: Math.round(median(rows.map((y) => y.fees))) };
-  }),
+  indexPerYearPct: r1(perYear(years(world).map(({ start, end }) => (world.index[end] / world.index[Math.max(0, start - 1)] - 1) * 100))),
+  profiles,
 };
 fs.mkdirSync(path.dirname(OUTPUT), { recursive: true });
 fs.writeFileSync(OUTPUT, `${JSON.stringify(result, null, 2)}\n`);
-console.log(JSON.stringify({ ...result, brokers: result.brokers.map(({ fees: _, ...b }) => b), best: [...best] }, null, 1));
+for (const p of profiles) {
+  const { windows: w } = p;
+  console.log(
+    `${PROFILES[p.level].name.padEnd(13)} ${p.perYearPct} %/an (${p.withoutBestPerYearPct} sans les 20 meilleures), pire baisse ${Math.max(...p.years.map((y) => y.drawdownPct))} %, ${median(p.years.map((y) => y.orders))} ordres/an ; ` +
+      `12 semaines : ${w.low} à ${w.high} %, pire ${w.worst} %, gain ${w.gainShare} %, limite touchée ${w.stoppedShare} % ; ${p.brokers.map((b) => `${b.id} ${b.perYearPct}`).join(', ')}`,
+  );
+}
+console.log(`S&P 500 : ${result.indexPerYearPct} %/an`);

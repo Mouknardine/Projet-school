@@ -113,6 +113,8 @@ export interface Repo {
   saveBotState(id: number, state: BotState): Promise<void>;
   setBotStatus(id: number, status: BotStatus): Promise<void>;
   setBotName(id: number, name: string): Promise<void>;
+  /** Les réglages trouvés par le formulaire. */
+  setBotProfile(id: number, params: Record<string, number>, maxLossPct: number): Promise<void>;
   setCash(id: number, cash: number): Promise<void>;
   setBotTick(id: number, time: number, error: string | null): Promise<void>;
   deleteBot(id: number): Promise<void>;

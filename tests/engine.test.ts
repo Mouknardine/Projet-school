@@ -6,6 +6,7 @@ import { benchmarkValue, symbolsToRead, tickBot, visiblePlan } from '../server/t
 import { MARKET_INDEX, RULE } from '../server/trading/rule.ts';
 import { ensureScan } from '../server/trading/scan.ts';
 import { computeSummary, positionsView } from '../server/trading/summary.ts';
+import { PROFILES } from '../shared/profile.ts';
 import type { BotConfig } from '../shared/types.ts';
 import { fakeMarket } from './helpers.ts';
 
@@ -23,7 +24,7 @@ async function openAccount(repo: Repo, over: Partial<BotConfig> = {}, now = MOND
       initialCapital: 10_000,
       symbols: [],
       strategy: 'momentum',
-      params: { ...RULE },
+      params: { ...RULE, profile: 5 },
       positionSizePct: 12.5,
       stopLossPct: 8,
       takeProfitPct: 0,
@@ -69,6 +70,27 @@ describe('le bot en direct', () => {
     assert.ok(Math.abs(s.pnl + s.feesPaid) < 1e-6); // au départ, seuls les frais ont coûté
     const [equity] = await repo.listEquity(id, 0, MONDAY, 100);
     assert.ok(Math.abs(equity.equity - s.equity) < 1e-6);
+  });
+
+  it("n'achète rien tant que le formulaire n'est pas rempli", async () => {
+    const { repo, tick } = setup();
+    const id = await openAccount(repo, { params: { ...RULE } });
+    await tick(id, MONDAY);
+    assert.deepEqual(await held(repo, id), []);
+    assert.equal((await visiblePlan(repo, (await repo.getBot(id))!, await repo.getBotState(id), MONDAY)).plan, null);
+    // Le formulaire est rempli : dès le passage suivant, le bot achète avec les réglages du profil.
+    await repo.setBotProfile(id, { ...RULE, ...PROFILES[2].settings, profile: 2 }, 10);
+    await tick(id, MONDAY + MINUTE);
+    assert.deepEqual(await held(repo, id), ['AAPL', 'AMD', 'NVDA']);
+  });
+
+  it('un profil prudent prend moins de places, chacune de la même taille', async () => {
+    const { repo, tick } = setup();
+    const id = await openAccount(repo, { params: { ...RULE, ...PROFILES[1].settings, profile: 1 } });
+    await tick(id, MONDAY);
+    assert.deepEqual(await held(repo, id), ['AMD', 'NVDA']);
+    const s = await computeSummary(repo, (await repo.getBot(id))!, MONDAY);
+    assert.ok(Math.abs(s.cash - 7500) < 5, `${s.cash}`); // deux huitièmes du compte en bourse, le reste en liquidités
   });
 
   it("n'achète qu'une fois par jour, et rien le week-end", async () => {

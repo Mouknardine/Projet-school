@@ -5,7 +5,8 @@ import crypto from 'node:crypto';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
-import type { AppConfig, BotDetail, BotListItem, ChartRange, EquityPoint, LogLevel, MarketOverview, NewsOverview, StockDetail } from '../shared/types.ts';
+import { computeProfile, isComplete, PROFILES, profileParams, type Answers, type ProfileResult } from '../shared/profile.ts';
+import type { AppConfig, Bot, BotDetail, BotListItem, ChartRange, EquityPoint, LogLevel, MarketOverview, NewsOverview, StockDetail } from '../shared/types.ts';
 import { stockOf, UNIVERSE } from '../shared/universe.ts';
 import { fxRate, fxSymbol, getChart, getQuotes, MarketDataError } from './market/yahoo.ts';
 import { activeNotes, analyseNews, runEveningAnalysis } from './news/analysis.ts';
@@ -41,16 +42,32 @@ export interface AppDeps {
 
 const CURRENCY = 'CHF';
 
-/** La règle est la même pour tous les comptes : on ne choisit que le nom, le capital et la perte acceptée. */
 const createBotSchema = z.object({
   name: z.string().trim().min(1, 'Donnez un nom au compte').max(60),
   initialCapital: z.number().min(1000, 'Au moins 1 000 francs, sinon les frais mangent tout').max(10_000_000),
-  maxLossPct: z.number().min(5).max(90),
+  answers: z.record(z.string(), z.string(), 'Le formulaire est obligatoire pour ouvrir un compte'),
 });
 const patchBotSchema = z.object({
   status: z.enum(['running', 'paused']).optional(),
   name: z.string().trim().min(1).max(60).optional(),
+  /** Un formulaire rempli : le bot prend les réglages du nouveau profil. */
+  answers: z.record(z.string(), z.string()).optional(),
 });
+
+/** Le profil est toujours calculé ici, à partir des réponses : l'application ne peut pas en envoyer un autre. */
+function profileFrom(answers: Answers): ProfileResult {
+  if (!isComplete(answers)) throw new HttpError(400, 'Il manque des réponses au formulaire');
+  return computeProfile(answers);
+}
+
+function profileSentence(p: ProfileResult): string {
+  const { name, settings } = PROFILES[p.level];
+  const calm = settings.maxSwing > 0 ? `, seulement des actions qui bougent de moins de ${settings.maxSwing} % par jour` : '';
+  return (
+    `Profil trouvé par le formulaire : ${name} (${p.level} sur 5). Le bot prend ${settings.slots} places au maximum (${settings.weakSlots} si le marché est faible)${calm}. ` +
+    `Stop à −${STOP_LOSS_PCT} %, vente après ${RULE.maxDays} jours de bourse. Il vend tout si le compte perd ${p.maxLossPct} %.`
+  );
+}
 
 async function parseBody<T extends z.ZodType>(c: Context, schema: T): Promise<z.infer<T>> {
   let body: unknown;
@@ -137,6 +154,30 @@ export function createApi(deps: AppDeps): Hono {
     };
   };
 
+  /** Change le profil d'un compte ouvert. Le bot refait aussitôt son plan, et la limite de perte repart de la valeur actuelle. */
+  const applyProfile = async (bot: Bot, profile: ProfileResult) => {
+    if (bot.strategy !== 'momentum') throw new HttpError(400, 'Cet ancien placement ne suit pas la règle de trading. Ouvrez un nouveau compte.');
+    // Le moteur passe chaque minute et enregistre l'état du compte : on attend son tour pour ne pas écraser ses données.
+    for (let i = 0; !(await repo.tryLockBot(bot.id, Date.now(), 30_000)); i++) {
+      if (i >= 40) throw new HttpError(409, 'Le bot est en train de travailler. Réessayez dans une minute.');
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    try {
+      const [state, fresh] = await Promise.all([repo.getBotState(bot.id), repo.getBot(bot.id)]);
+      state.floorBase = await currentEquity(repo, bot.id, fresh!.cash);
+      // Le bot s'était arrêté tout seul sur son ancienne limite : il repart avec la nouvelle.
+      if (state.protection) await repo.setBotStatus(bot.id, 'running');
+      state.protection = null;
+      state.plan = null;
+      await repo.setBotProfile(bot.id, { ...RULE, ...profileParams(profile) }, profile.maxLossPct);
+      await repo.saveBotState(bot.id, state);
+      await repo.insertLog(bot.id, 'info', null, profileSentence(profile));
+    } finally {
+      await repo.unlockBot(bot.id);
+    }
+    await tickBot(repo, bot.id);
+  };
+
   api.get('/config', async (c) => c.json({ authRequired: !!(await deps.adminPassword()) } satisfies AppConfig));
   api.post('/auth/check', requireAdmin, (c) => c.json({ ok: true }));
 
@@ -164,6 +205,7 @@ export function createApi(deps: AppDeps): Hono {
           marketOpen: q?.marketOpen ?? false,
           spark: (q?.closes ?? []).map((x) => Number(x.close.toPrecision(5))),
           strength: row ? round(row.strength, 1) : null,
+          swing: row?.swing ? round(row.swing, 1) : null,
           rank: row?.rank ?? null,
           rating: notes[symbol]?.rating ?? null,
         };
@@ -202,36 +244,35 @@ export function createApi(deps: AppDeps): Hono {
     return c.json(items);
   });
 
+  /** Ouvre un compte. Le formulaire est obligatoire : c'est lui qui règle le bot. */
   api.post('/bots', requireAdmin, async (c) => {
     const input = await parseBody(c, createBotSchema);
+    const profile = profileFrom(input.answers);
     const quotes = await getQuotes([MARKET_INDEX, fxSymbol('USD', CURRENCY)]);
     const index = quotes.get(MARKET_INDEX);
-    const usd = fxRate(quotes, 'USD', CURRENCY);
-    if (!index || !usd) throw new HttpError(502, 'Les cours ne sont pas disponibles pour le moment. Réessayez dans une minute.');
+    const fx = fxRate(quotes, 'USD', CURRENCY);
+    if (!index || !fx) throw new HttpError(502, 'Les cours ne sont pas disponibles pour le moment. Réessayez dans une minute.');
     const id = await repo.insertBot(
       {
-        ...input,
+        name: input.name,
+        initialCapital: input.initialCapital,
         symbols: [],
         strategy: 'momentum',
-        params: { ...RULE },
-        positionSizePct: 100 / RULE.slots,
+        params: { ...RULE, ...profileParams(profile) },
+        positionSizePct: RULE.positionPct,
         stopLossPct: STOP_LOSS_PCT,
         takeProfitPct: 0,
         feePct: 0,
         allowFractional: true,
         currency: CURRENCY,
         broker: 'ibkr',
+        maxLossPct: profile.maxLossPct,
       },
       { [MARKET_INDEX]: index.price },
-      { [MARKET_INDEX]: usd },
+      { [MARKET_INDEX]: fx },
       Date.now(),
     );
-    await repo.insertLog(
-      id,
-      'info',
-      null,
-      `Compte ouvert avec ${input.initialCapital.toFixed(2)} ${CURRENCY}. Règle « Force du moment » sur ${UNIVERSE.length} actions : ${RULE.slots} positions au maximum (${RULE.weakSlots} si le marché est faible), stop à −${STOP_LOSS_PCT} %, vente après ${RULE.maxDays} jours de bourse. Le bot vend tout si le compte perd ${input.maxLossPct} %.`,
-    );
+    await repo.insertLog(id, 'info', null, `Compte ouvert avec ${input.initialCapital.toFixed(2)} ${CURRENCY}. ${profileSentence(profile)}`);
     await tickBot(repo, id);
     return c.json(await botDetail(id), 201);
   });
@@ -240,8 +281,9 @@ export function createApi(deps: AppDeps): Hono {
 
   api.patch('/bots/:id', requireAdmin, async (c) => {
     const bot = await loadBot(c);
-    const { status, name } = await parseBody(c, patchBotSchema);
+    const { status, name, answers } = await parseBody(c, patchBotSchema);
     if (name) await repo.setBotName(bot.id, name);
+    if (answers) await applyProfile(bot, profileFrom(answers));
     if (status && status !== bot.status) {
       await repo.setBotStatus(bot.id, status);
       await repo.insertLog(bot.id, 'info', null, status === 'paused' ? 'Bot mis en pause : il ne passe plus aucun ordre.' : 'Bot relancé.');

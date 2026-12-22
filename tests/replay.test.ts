@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildWorld, replay, type History } from '../server/trading/replay.ts';
 import { RULE } from '../server/trading/rule.ts';
+import { PROFILES } from '../shared/profile.ts';
 import { isWeekday, nextWeekday } from '../server/time.ts';
 
 const N = 200;
@@ -40,6 +41,18 @@ describe('le test sur le passé', () => {
     assert.equal(r.trades[0].closed, days[155]);
     assert.equal(r.trades[0].trigger, 'stop_loss');
     assert.ok(r.trades[0].pnlPct > -8.5 && r.trades[0].pnlPct < -7.5);
+  });
+
+  it('suit les réglages du profil, et vend tout à la limite de perte', () => {
+    const world = (stocks: History[]) => buildWorld(stocks, { ...history('^GSPC', 0.002), currency: 'USD' }, fx, RULE, days[0]);
+    const rising = ['NVDA', 'AMD', 'AAPL', 'MSFT', 'JPM'].map((s, i) => history(s, 0.005 - i * 0.0001));
+    const options = { start: 150, end: N - 1, capital: 10_000, broker: 'ibkr', stopLossPct: 8 } as const;
+    const careful = replay(world(rising), { ...options, profile: PROFILES[1].settings });
+    assert.equal(careful.trades.filter((t) => t.opened === days[150]).length, 2);
+    // Toutes les actions perdent 20 % le même jour : le compte passe sous sa limite et le bot s'arrête.
+    const crash = replay(world(rising.map((h) => ({ ...h, ...history(h.symbol, 0.005, (i, c) => (i >= 155 ? c * 0.8 : c)) }))), { ...options, maxLossPct: 5 });
+    assert.equal(crash.stoppedOn, days[155]);
+    assert.ok(crash.trades.every((t) => t.opened <= days[155]));
   });
 
   it('prend deux fois moins de positions quand le marché baisse', () => {

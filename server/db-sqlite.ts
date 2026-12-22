@@ -202,6 +202,9 @@ export function createSqliteRepo(dbPath: string): Repo {
     async setBotName(id, name) {
       run('UPDATE bots SET name = ? WHERE id = ?', name, id);
     },
+    async setBotProfile(id, params, maxLossPct) {
+      run('UPDATE bots SET params = ?, max_loss_pct = ? WHERE id = ?', JSON.stringify(params), maxLossPct, id);
+    },
     async setCash(id, cash) {
       run('UPDATE bots SET cash = ? WHERE id = ?', cash, id);
     },
