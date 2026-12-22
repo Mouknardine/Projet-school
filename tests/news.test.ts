@@ -136,6 +136,17 @@ describe('news : question et réponse', () => {
     assert.equal(xom.rating, 'neutral');
   });
 
+  it('enlève la note répétée au début de la raison, et rien d’autre', () => {
+    // Vu à la première vraie analyse, le 22.12.2026.
+    const reason = (raison: string, note: string) => parseNotes(JSON.stringify({ notes: [{ symbole: 'RBLX', raison, note }] }), ['RBLX'], [])[0].reason;
+    assert.equal(reason('négative - Le gouvernement américain attaque Roblox en justice.', 'négative'), 'Le gouvernement américain attaque Roblox en justice.');
+    assert.equal(reason('Neutre : aucune news n’annonce un fait important.', 'neutre'), 'Aucune news n’annonce un fait important.');
+    assert.equal(reason('Positive pour le cours : le régulateur accepte le vaccin.', 'positive'), 'Positive pour le cours : le régulateur accepte le vaccin.');
+    // Une contradiction entre la raison et la note reste visible.
+    assert.equal(reason('Négative - une enquête est ouverte.', 'neutre'), 'Négative - une enquête est ouverte.');
+    assert.match(reason('positive - oui.', 'positive'), /sans expliquer/);
+  });
+
   it("calcule le prix d'un appel", () => {
     assert.ok(Math.abs(costChf(LLM.model, 10_000, 1000)! - 0.00275) < 1e-12);
     assert.equal(costChf('modele/inconnu', 1, 1), null);

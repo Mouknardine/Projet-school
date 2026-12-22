@@ -95,6 +95,12 @@ function answerSchema(symbols: string[]) {
   };
 }
 
+/** Le modèle répète parfois sa note au début de la raison (« négative - Le gouvernement… ») : elle est déjà affichée à côté. */
+function withoutRating(reason: string, rating: string): string {
+  const rest = reason.replace(new RegExp(`^${rating}\\s*[-–—:.]\\s*`, 'i'), '');
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 /** Lit la réponse du modèle. Une valeur oubliée, mal notée ou notée sans explication reçoit « neutre » : le bot suit alors ses règles habituelles. */
 export function parseNotes(text: string, symbols: string[], news: NewsItem[]): NewsNote[] {
   const start = text.indexOf('{');
@@ -112,7 +118,7 @@ export function parseNotes(text: string, symbols: string[], news: NewsItem[]): N
     const newsCount = news.filter((n) => n.symbol === symbol).length;
     const neutral = (reason: string): NewsNote => ({ symbol, name: nameOf(symbol), rating: 'neutral', reason, newsCount });
     if (!rating) return neutral("Le modèle n'a pas donné de note valable : comptée comme neutre.");
-    const reason = String(found.raison ?? '').trim();
+    const reason = withoutRating(String(found.raison ?? '').trim(), found.note);
     if (reason.length < MIN_REASON) return neutral(`Le modèle a répondu « ${found.note} » sans expliquer pourquoi : comptée comme neutre.`);
     return { symbol, name: nameOf(symbol), rating, reason, newsCount };
   });
