@@ -3,7 +3,21 @@
 //   - db-postgres.ts : base Postgres (hébergement en ligne, ex. Supabase).
 // Le moteur du bot et l'API ne connaissent que cette interface.
 
-import type { Bot, BotConfig, BotProfile, BotStatus, CostLine, EquityPoint, LogEntry, LogLevel, Session, Side, Trade, TradeTrigger } from '../shared/types.ts';
+import type {
+  Bot,
+  BotConfig,
+  BotProfile,
+  BotStatus,
+  CostLine,
+  EquityPoint,
+  LogEntry,
+  LogLevel,
+  NewsAnalysis,
+  Session,
+  Side,
+  Trade,
+  TradeTrigger,
+} from '../shared/types.ts';
 
 /** Mémoire interne du bot entre deux analyses. */
 export interface BotState {
@@ -90,6 +104,14 @@ export interface TradeTotals {
   wins: number;
 }
 
+/** Résultat d'une analyse des news : réussie (avec tout ce qui a été envoyé et reçu) ou en panne. */
+export type NewsDayResult =
+  | ({ status: 'done'; error: null; question: string; answer: string } & Pick<
+      NewsAnalysis,
+      'news' | 'warnings' | 'notes' | 'tokensIn' | 'tokensOut' | 'costChf'
+    >)
+  | { status: 'error'; error: string };
+
 export interface Repo {
   listBots(): Promise<Bot[]>;
   getBot(id: number): Promise<Bot | undefined>;
@@ -125,6 +147,14 @@ export interface Repo {
 
   insertLog(botId: number, level: LogLevel, symbol: string | null, message: string, time?: number): Promise<void>;
   listLogs(botId: number, limit: number, levels?: LogLevel[]): Promise<LogEntry[]>;
+
+  /**
+   * Réserve l'analyse des news d'un jour. Vrai si c'est à nous de la faire : première demande du jour, ou nouvel essai
+   * après une panne (ou une analyse interrompue depuis plus de `staleMs`), dans la limite de `maxAttempts`.
+   */
+  claimNewsDay(day: string, model: string, now: number, opts: { maxAttempts: number; staleMs: number }): Promise<boolean>;
+  finishNewsDay(day: string, result: NewsDayResult): Promise<void>;
+  listNewsAnalyses(limit: number): Promise<NewsAnalysis[]>;
 
   /** Exécute plusieurs écritures de façon atomique (tout ou rien). */
   transaction<T>(fn: (tx: Repo) => Promise<T>): Promise<T>;
@@ -205,4 +235,22 @@ export function equityFromRow(r: Row): EquityPoint {
 
 export function logFromRow(r: Row): LogEntry {
   return { id: Number(r.id), time: Number(r.time), level: r.level, symbol: r.symbol, message: r.message };
+}
+
+export function newsFromRow(r: Row): NewsAnalysis {
+  const json = (v: unknown) => (typeof v === 'string' ? JSON.parse(v) : v);
+  return {
+    day: r.day,
+    time: Number(r.time),
+    status: r.status,
+    model: r.model,
+    attempts: Number(r.attempts),
+    news: json(r.news),
+    warnings: json(r.warnings),
+    notes: json(r.notes),
+    tokensIn: Number(r.tokens_in),
+    tokensOut: Number(r.tokens_out),
+    costChf: r.cost_chf === null ? null : Number(r.cost_chf),
+    error: r.error,
+  };
 }

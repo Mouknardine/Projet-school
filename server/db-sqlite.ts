@@ -8,6 +8,7 @@ import {
   botFromRow,
   equityFromRow,
   logFromRow,
+  newsFromRow,
   parseState,
   positionFromRow,
   tradeFromRow,
@@ -100,6 +101,23 @@ CREATE TABLE IF NOT EXISTS logs (
   message TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_logs_bot ON logs(bot_id, id);
+
+CREATE TABLE IF NOT EXISTS news_analyses (
+  day        TEXT    PRIMARY KEY,
+  time       INTEGER NOT NULL,
+  status     TEXT    NOT NULL,
+  model      TEXT    NOT NULL,
+  attempts   INTEGER NOT NULL DEFAULT 1,
+  news       TEXT    NOT NULL DEFAULT '[]',
+  warnings   TEXT    NOT NULL DEFAULT '[]',
+  notes      TEXT    NOT NULL DEFAULT '[]',
+  question   TEXT,
+  answer     TEXT,
+  tokens_in  INTEGER NOT NULL DEFAULT 0,
+  tokens_out INTEGER NOT NULL DEFAULT 0,
+  cost_chf   REAL,
+  error      TEXT
+);
 `;
 
 type Row = Record<string, any>;
@@ -305,6 +323,44 @@ export function createSqliteRepo(dbPath: string): Repo {
             )
           : all('SELECT id, time, level, symbol, message FROM logs WHERE bot_id = ? ORDER BY id DESC LIMIT ?', botId, limit);
       return rows.map(logFromRow);
+    },
+
+    async claimNewsDay(day, model, now, { maxAttempts, staleMs }) {
+      const res = run(
+        `INSERT INTO news_analyses (day, time, status, model) VALUES (?, ?, 'running', ?)
+         ON CONFLICT (day) DO UPDATE SET time = excluded.time, status = 'running', model = excluded.model, attempts = attempts + 1
+           WHERE attempts < ? AND (status = 'error' OR (status = 'running' AND time < ?))`,
+        day,
+        now,
+        model,
+        maxAttempts,
+        now - staleMs,
+      );
+      return Number(res.changes) > 0;
+    },
+    async finishNewsDay(day, r) {
+      if (r.status === 'error') run(`UPDATE news_analyses SET status = 'error', error = ? WHERE day = ?`, r.error, day);
+      else
+        run(
+          `UPDATE news_analyses SET status = 'done', error = NULL, news = ?, warnings = ?, notes = ?, question = ?, answer = ?, tokens_in = ?,
+             tokens_out = ?, cost_chf = ? WHERE day = ?`,
+          JSON.stringify(r.news),
+          JSON.stringify(r.warnings),
+          JSON.stringify(r.notes),
+          r.question,
+          r.answer,
+          r.tokensIn,
+          r.tokensOut,
+          r.costChf,
+          day,
+        );
+    },
+    async listNewsAnalyses(limit) {
+      return all(
+        `SELECT day, time, status, model, attempts, news, warnings, notes, tokens_in, tokens_out, cost_chf, error
+         FROM news_analyses ORDER BY day DESC LIMIT ?`,
+        limit,
+      ).map(newsFromRow);
     },
 
     async transaction(fn) {

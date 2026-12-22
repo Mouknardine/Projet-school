@@ -6,7 +6,8 @@ import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { createApi } from './app.ts';
-import { config } from './config.ts';
+import { config, llmConfig } from './config.ts';
+import { runEveningAnalysis } from './news/analysis.ts';
 import type { Repo } from './repo.ts';
 import { tickAllBots } from './trading/engine.ts';
 
@@ -25,8 +26,9 @@ async function openRepo(): Promise<Repo> {
 }
 
 const repo = await openRepo();
+const llm = llmConfig();
 const app = new Hono();
-app.route('/api', createApi({ repo, tickSeconds: config.tickSeconds, adminPassword: async () => config.adminPassword || null }));
+app.route('/api', createApi({ repo, tickSeconds: config.tickSeconds, adminPassword: async () => config.adminPassword || null, llm }));
 app.all('/api/*', (c) => c.json({ error: 'Route inconnue' }, 404));
 
 // En production, le serveur sert aussi le dashboard (généré par `npm run build`).
@@ -53,3 +55,14 @@ async function runAllBots() {
 }
 setTimeout(runAllBots, 2_000);
 setInterval(runAllBots, config.tickSeconds * 1000);
+
+// Chaque soir, l'analyse des news (la fonction vérifie elle-même l'heure et ne se fait qu'une fois par jour).
+if (llm) {
+  setInterval(async () => {
+    try {
+      if ((await runEveningAnalysis(repo, llm)) === 'error') console.error("L'analyse des news a échoué : voir /api/news");
+    } catch (err) {
+      console.error("Erreur de l'analyse des news", err);
+    }
+  }, 5 * 60_000);
+}

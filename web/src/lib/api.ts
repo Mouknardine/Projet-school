@@ -12,6 +12,7 @@ import type {
   CostPreview,
   EquityPoint,
   LogEntry,
+  NewsOverview,
   SelectionSnapshot,
   StrategyInfo,
   SymbolSearchResult,
@@ -133,6 +134,10 @@ export const api = {
   selection: (id: number) => request<SelectionSnapshot>('GET', `/bots/${id}/selection`),
   chart: (id: number, symbol: string) => request<ChartResponse>('GET', `/bots/${id}/chart?symbol=${encodeURIComponent(symbol)}`),
   csvUrl: (id: number) => `${API_BASE}/api/bots/${id}/trades.csv`,
+  logsCsvUrl: (id: number) => `${API_BASE}/api/bots/${id}/logs.csv`,
+
+  news: (limit: number) => request<NewsOverview>('GET', `/news?limit=${limit}`),
+  newsCsvUrl: () => `${API_BASE}/api/news.csv`,
 
   backtest: (req: BacktestRequest) => request<BacktestResult>('POST', '/backtest', req),
 };

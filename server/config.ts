@@ -1,6 +1,8 @@
 // Configuration du serveur, lue depuis les variables d'environnement (ou un fichier .env en local).
 // Fonctionne sous Node.js et sous Deno.
 
+import { DEFAULT_MODEL, type LlmConfig } from './news/infomaniak.ts';
+
 const g = globalThis as { process?: { env: Record<string, string | undefined>; loadEnvFile?: () => void }; Deno?: { env: { get(k: string): string | undefined } } };
 
 try {
@@ -11,6 +13,12 @@ try {
 
 export function env(name: string): string | undefined {
   return g.process?.env?.[name] ?? g.Deno?.env.get(name);
+}
+
+/** Accès à l'IA d'Infomaniak pour l'analyse des news. Sans clé (INFOMANIAK_API_TOKEN), l'analyse est désactivée. */
+export function llmConfig(): LlmConfig | null {
+  const token = env('INFOMANIAK_API_TOKEN');
+  return token ? { token, model: env('INFOMANIAK_MODEL') || DEFAULT_MODEL, productId: env('INFOMANIAK_PRODUCT_ID') || null } : null;
 }
 
 export const config = {

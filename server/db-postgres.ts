@@ -7,6 +7,7 @@ import {
   botFromRow,
   equityFromRow,
   logFromRow,
+  newsFromRow,
   parseState,
   positionFromRow,
   tradeFromRow,
@@ -101,6 +102,24 @@ create table if not exists logs (
 );
 create index if not exists logs_bot_id on logs(bot_id, id);
 
+-- L'analyse des news : une ligne par soir, avec tout ce qui a été envoyé au modèle et ce qu'il a répondu.
+create table if not exists news_analyses (
+  day        text primary key,
+  time       bigint           not null,
+  status     text             not null,
+  model      text             not null,
+  attempts   integer          not null default 1,
+  news       jsonb            not null default '[]'::jsonb,
+  warnings   jsonb            not null default '[]'::jsonb,
+  notes      jsonb            not null default '[]'::jsonb,
+  question   text,
+  answer     text,
+  tokens_in  integer          not null default 0,
+  tokens_out integer          not null default 0,
+  cost_chf   double precision,
+  error      text
+);
+
 -- Colonnes ajoutées après la première version (devises, change et détail des frais).
 alter table bots add column if not exists broker text not null default 'simple';
 alter table bots add column if not exists start_fx jsonb not null default '{}'::jsonb;
@@ -119,6 +138,7 @@ alter table positions enable row level security;
 alter table trades enable row level security;
 alter table equity enable row level security;
 alter table logs enable row level security;
+alter table news_analyses enable row level security;
 `;
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -260,6 +280,27 @@ export function createPostgresRepo(sql: Sql): Repo {
               where bot_id = ${botId} and level = any(${levels}::text[]) order by id desc limit ${limit}`
           : await sql`select id, time, level, symbol, message from logs where bot_id = ${botId} order by id desc limit ${limit}`;
       return rows.map(logFromRow);
+    },
+
+    async claimNewsDay(day, model, now, { maxAttempts, staleMs }) {
+      const rows = await sql`
+        insert into news_analyses as a (day, time, status, model) values (${day}, ${now}, 'running', ${model})
+        on conflict (day) do update set time = excluded.time, status = 'running', model = excluded.model, attempts = a.attempts + 1
+          where a.attempts < ${maxAttempts} and (a.status = 'error' or (a.status = 'running' and a.time < ${now - staleMs}))
+        returning day`;
+      return rows.length > 0;
+    },
+    async finishNewsDay(day, r) {
+      if (r.status === 'error') await sql`update news_analyses set status = 'error', error = ${r.error} where day = ${day}`;
+      else
+        await sql`update news_analyses set status = 'done', error = null, news = ${json(r.news)}::text::jsonb, warnings = ${json(r.warnings)}::text::jsonb,
+          notes = ${json(r.notes)}::text::jsonb, question = ${r.question}, answer = ${r.answer}, tokens_in = ${r.tokensIn}, tokens_out = ${r.tokensOut},
+          cost_chf = ${r.costChf} where day = ${day}`;
+    },
+    async listNewsAnalyses(limit) {
+      const rows = await sql`select day, time, status, model, attempts, news, warnings, notes, tokens_in, tokens_out, cost_chf, error
+        from news_analyses order by day desc limit ${limit}`;
+      return rows.map(newsFromRow);
     },
 
     async transaction(fn) {

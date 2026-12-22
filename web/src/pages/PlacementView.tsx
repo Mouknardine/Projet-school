@@ -44,6 +44,7 @@ import {
 import type { BotDetail, EquityPoint, LogEntry, Position, RiskLevel, SelectionMeasure, SelectionSnapshot, Trade, WatchItem } from '../../../shared/types.ts';
 import { Journal, LossBar, ManageCard, Stats } from '../components/botParts.tsx';
 import { COLORS, SERIES } from '../components/charts.tsx';
+import { NewsCard } from '../components/news.tsx';
 import { AssetChart, BAND_COLORS, RiskMap, ValueChart } from '../components/placementCharts.tsx';
 import { AgitationChip, LEVEL_COLORS, ProfileBadge, RiskGauge } from '../components/profile.tsx';
 import { TradeDetail } from '../components/TradesTable.tsx';
@@ -58,6 +59,7 @@ const SECTIONS = [
   { id: 'resume', label: 'Résumé' },
   { id: 'historique', label: "Ce qu'il a fait" },
   { id: 'placements', label: 'Ses positions' },
+  { id: 'news', label: 'Les news' },
   { id: 'choix', label: 'Comment il a choisi' },
   { id: 'ventes', label: 'Quand il vend' },
   { id: 'details', label: 'Détails' },
@@ -351,6 +353,8 @@ export function PlacementView({ detail, equity, trades, logs, now, busy, run, re
         </div>
       </section>
 
+      <NewsCard botId={bot.id} symbols={bot.symbols} nameOf={nameOf} />
+
       <HowItChose
         level={profile.level}
         answers={profile.answers}
@@ -639,6 +643,7 @@ function storyOf(l: LogEntry): Omit<Extract<TimelineItem, { kind: 'log' }>, 'kin
   if (l.level === 'warn' && !l.symbol && l.message.startsWith('Toutes les actions sont vendues'))
     return { tone: 'warn', title: 'Tout est vendu : votre argent est à l’abri', text: l.message };
   if (l.level === 'warn' && !l.symbol && /limite de perte/i.test(l.message)) return { tone: 'warn', title: 'Limite de perte atteinte', text: l.message };
+  if (l.level === 'signal' && l.message.startsWith('Achat bloqué par les news')) return { tone: 'info', title: `Achat bloqué par les news : ${l.symbol}`, text: l.message };
   if (l.level !== 'info' || l.symbol) return null;
   if (l.message.startsWith('Bot mis en pause')) return { tone: 'info', title: 'Vous avez mis le bot en pause', text: "Il suit toujours les cours, mais n'achète et ne vend plus rien." };
   if (l.message.startsWith('Bot relancé')) return { tone: 'info', title: 'Vous avez relancé le bot', text: 'Il reprend son travail.' };

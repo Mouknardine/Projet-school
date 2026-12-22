@@ -2,6 +2,7 @@
 //   1. récupère le cours réel et l'historique de bougies ;
 //   2. vérifie le stop-loss / take-profit de la position ouverte ;
 //   3. si une nouvelle bougie vient de se clôturer, calcule les indicateurs et le signal de la stratégie ;
+//      (un achat est bloqué si l'analyse des news de la veille a donné une note négative) ;
 //   4. exécute l'ordre simulé (achat / vente) et l'enregistre dans l'historique avec sa justification ;
 //   5. enregistre la valeur du portefeuille pour la courbe de performance.
 
@@ -9,6 +10,7 @@ import { assetInfo, PROFILES } from '../../shared/profile.ts';
 import type { Bot, TradeTrigger } from '../../shared/types.ts';
 import { getFxRate } from '../market/fx.ts';
 import { closedBars, getChart, rangeFor, type ChartData } from '../market/yahoo.ts';
+import { activeNotes, noteSentence } from '../news/analysis.ts';
 import type { BotState, PositionRow, Repo } from '../repo.ts';
 import { costsSummary, fractionalAllowed, orderCosts } from './costs.ts';
 import { sizeOrder, stopLossPrice, takeProfitPrice } from './portfolio.ts';
@@ -293,8 +295,17 @@ export async function processSymbol(
   if (signal.action === 'BUY') {
     if (position) await ignore(`Signal d'achat ignoré, car le bot possède déjà ${symbol}. Ce qu'il a observé : ${observed}`);
     else if (exitedNow) await ignore(`Signal d'achat ignoré, car ${symbol} vient d'être vendu à l'instant. Ce qu'il a observé : ${observed}`);
-    else if (await buy(repo, bot, state, symbol, mp, signal.reason, now)) think(`Acheté. ${signal.reason}`);
-    else think(`Le bot voulait acheter, mais son budget ne suffisait pas, frais compris. ${signal.reason}`);
+    else {
+      // L'analyse des news de la veille peut seulement bloquer un achat. Sans analyse, le bot suit ses règles habituelles.
+      const notes = await activeNotes(repo, now);
+      const news = notes ? noteSentence(notes, symbol) : null;
+      if (notes?.notes[symbol]?.rating === 'negative') await ignore(`Achat bloqué par les news. ${news} Sans cette note, le bot voulait acheter : ${observed}`);
+      else {
+        const reason = news ? `${signal.reason} ${news}` : signal.reason;
+        if (await buy(repo, bot, state, symbol, mp, reason, now)) think(`Acheté. ${reason}`);
+        else think(`Le bot voulait acheter, mais son budget ne suffisait pas, frais compris. ${reason}`);
+      }
+    }
   } else if (signal.action === 'SELL') {
     if (position) {
       await sell(repo, bot, position, mp, 'signal', signal.reason, now);

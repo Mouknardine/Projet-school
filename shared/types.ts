@@ -252,6 +252,56 @@ export interface LogEntry {
   message: string;
 }
 
+/** Note donnée par le modèle de langage à une valeur, d'après les news du jour. */
+export type NewsRating = 'negative' | 'neutral' | 'positive';
+
+/** Une news lue le soir, telle que publiée par sa source. */
+export interface NewsItem {
+  /** Valeur concernée, ou null pour l'actualité générale. */
+  symbol: string | null;
+  title: string;
+  summary: string;
+  link: string;
+  time: number;
+}
+
+export interface NewsNote {
+  symbol: string;
+  name: string;
+  rating: NewsRating;
+  reason: string;
+  /** Nombre de news propres à cette valeur que le modèle a lues. */
+  newsCount: number;
+}
+
+/** L'analyse des news d'un soir : ce que le modèle a lu, et les notes qu'il a données pour le lendemain. */
+export interface NewsAnalysis {
+  /** Jour de l'analyse en Suisse (« 2027-01-18 »). */
+  day: string;
+  time: number;
+  status: 'running' | 'done' | 'error';
+  model: string;
+  attempts: number;
+  news: NewsItem[];
+  /** Flux de news qui n'ont pas répondu ce soir-là. */
+  warnings: string[];
+  notes: NewsNote[];
+  tokensIn: number;
+  tokensOut: number;
+  /** Prix de l'appel en CHF, hors TVA (null si le tarif du modèle n'est pas connu). */
+  costChf: number | null;
+  error: string | null;
+}
+
+export interface NewsOverview {
+  /** L'analyse est-elle branchée sur ce serveur (clé d'accès à l'IA présente) ? */
+  enabled: boolean;
+  model: string;
+  source: string;
+  /** Les dernières analyses, de la plus récente à la plus ancienne. */
+  analyses: NewsAnalysis[];
+}
+
 export interface BotSummary {
   equity: number;
   cash: number;

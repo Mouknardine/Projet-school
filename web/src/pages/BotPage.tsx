@@ -10,6 +10,7 @@ import { assetInfo } from '../../../shared/profile.ts';
 import { useAppData } from '../App.tsx';
 import { Journal, ManageCard, Stats, StrategyCard } from '../components/botParts.tsx';
 import { AllocationBar, COLORS, PerformanceChart, PriceChart, RiskTrack, SERIES, Sparkline } from '../components/charts.tsx';
+import { NewsCard } from '../components/news.tsx';
 import { TradesTable } from '../components/TradesTable.tsx';
 import { Badge, Button, Card, cx, Delta, ErrorBox, LiveDot, Segmented, Spinner } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
@@ -25,6 +26,7 @@ const SECTIONS = [
   { id: 'profil', label: 'Sa stratégie' },
   { id: 'portefeuille', label: "Ce qu'il possède" },
   { id: 'graphique', label: 'Graphique des achats' },
+  { id: 'news', label: 'Les news' },
   { id: 'trades', label: 'Ses décisions' },
   { id: 'details', label: 'Pour les curieux' },
   { id: 'gerer', label: 'Gérer' },
@@ -257,6 +259,8 @@ export function BotPage() {
           interval={bot.interval}
         />
       </section>
+
+      <NewsCard botId={bot.id} symbols={bot.symbols} nameOf={(s) => nameOf(s) ?? s} />
 
       {/* Trades */}
       <Card

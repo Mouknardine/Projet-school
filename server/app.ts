@@ -19,6 +19,7 @@ import {
   type CostPreviewItem,
   type Interval,
   type LogLevel,
+  type NewsOverview,
   type Quote,
   type RiskLevel,
   type SelectionSnapshot,
@@ -28,6 +29,9 @@ import { fxAt, getFxHistory, getFxRate } from './market/fx.ts';
 import { measureAssets } from './market/risk.ts';
 import { candidatePool, configFromProfile, pickAssets, type AssetSuggestion, type ProfileSimulation } from '../shared/profile.ts';
 import { getChart, getQuote, MarketDataError, RANGE_LABELS, RANGES, rangeFor, searchSymbols } from './market/yahoo.ts';
+import { analyseNews, runEveningAnalysis } from './news/analysis.ts';
+import { NEWS_SOURCE } from './news/feeds.ts';
+import { DEFAULT_MODEL, type LlmConfig } from './news/infomaniak.ts';
 import type { Repo } from './repo.ts';
 import { BacktestError, runBacktest } from './trading/backtest.ts';
 import { BROKER_IDS, BROKER_LIST, brokerName, costsSummary, fractionalAllowed, orderCosts } from './trading/costs.ts';
@@ -55,6 +59,8 @@ export interface AppDeps {
   adminPassword: () => Promise<string | null>;
   /** Secret attendu par la route appelée chaque minute par le planificateur du cloud (null = route désactivée). */
   cronSecret?: () => Promise<string | null>;
+  /** Accès au modèle de langage qui note les news (null = analyse des news désactivée). */
+  llm?: LlmConfig | null;
 }
 
 const INTERVALS: Interval[] = ['5m', '15m', '1h', '1d'];
@@ -172,6 +178,21 @@ async function prepareConfig<T extends Omit<BotConfig, 'name' | 'currency'> & { 
   const startFx = Object.fromEntries(symbols.map((s, i) => [s, fxOf[quotes[i].currency]]));
   return { cfg: { ...input, params, symbols, currency }, quotes, startFx };
 }
+
+/** Une cellule de fichier CSV (séparateur « ; », lisible par Excel). */
+function csvCell(v: unknown): string {
+  const s = v === null || v === undefined ? '' : String(v);
+  return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function csvFile(c: Context, filename: string, header: string[], rows: unknown[][]): Response {
+  return c.body('\ufeff' + [header, ...rows].map((r) => r.map(csvCell).join(';')).join('\n'), 200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${filename}"`,
+  });
+}
+
+const slug = (name: string) => name.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
 
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest();
 
@@ -596,10 +617,6 @@ export function createApi(deps: AppDeps): Hono {
   api.get('/bots/:id/trades.csv', async (c) => {
     const bot = await loadBot(c);
     const trades = (await repo.listTrades(bot.id)).reverse();
-    const esc = (v: unknown) => {
-      const s = v === null || v === undefined ? '' : String(v);
-      return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
     const header = [
       'Date',
       'Symbole',
@@ -617,32 +634,24 @@ export function createApi(deps: AppDeps): Hono {
       'Raison',
       `Liquidités après (${bot.currency})`,
     ];
-    const lines = trades.map((t) =>
-      [
-        new Date(t.time).toISOString(),
-        t.symbol,
-        t.side === 'BUY' ? 'ACHAT' : 'VENTE',
-        t.qty,
-        t.price.toFixed(4),
-        t.currency || bot.currency,
-        t.fxRate.toFixed(6),
-        t.fees.toFixed(2),
-        t.costs ? costsSummary(t.costs, bot.currency) : '',
-        t.amount.toFixed(2),
-        t.pnl?.toFixed(2) ?? '',
-        t.pnlPct?.toFixed(2) ?? '',
-        t.trigger,
-        t.reason,
-        t.cashAfter.toFixed(2),
-      ]
-        .map(esc)
-        .join(';'),
-    );
-    const filename = `trades-${bot.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.csv`;
-    return c.body('﻿' + [header.join(';'), ...lines].join('\n'), 200, {
-      'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="${filename}"`,
-    });
+    const rows = trades.map((t) => [
+      new Date(t.time).toISOString(),
+      t.symbol,
+      t.side === 'BUY' ? 'ACHAT' : 'VENTE',
+      t.qty,
+      t.price.toFixed(4),
+      t.currency || bot.currency,
+      t.fxRate.toFixed(6),
+      t.fees.toFixed(2),
+      t.costs ? costsSummary(t.costs, bot.currency) : '',
+      t.amount.toFixed(2),
+      t.pnl?.toFixed(2) ?? '',
+      t.pnlPct?.toFixed(2) ?? '',
+      t.trigger,
+      t.reason,
+      t.cashAfter.toFixed(2),
+    ]);
+    return csvFile(c, `trades-${slug(bot.name)}.csv`, header, rows);
   });
 
   api.get('/bots/:id/equity', async (c) => {
@@ -656,6 +665,18 @@ export function createApi(deps: AppDeps): Hono {
     const levelsParam = c.req.query('levels');
     const levels = levelsParam ? (levelsParam.split(',') as LogLevel[]) : undefined;
     return c.json(await repo.listLogs(bot.id, limit, levels));
+  });
+
+  /** Tout le journal du bot : chaque analyse, chaque ordre et chaque achat bloqué par les news. */
+  api.get('/bots/:id/logs.csv', async (c) => {
+    const bot = await loadBot(c);
+    const logs = (await repo.listLogs(bot.id, 1_000_000)).reverse();
+    return csvFile(
+      c,
+      `journal-${slug(bot.name)}.csv`,
+      ['Date', 'Type', 'Symbole', 'Message'],
+      logs.map((l) => [new Date(l.time).toISOString(), l.level, l.symbol, l.message]),
+    );
   });
 
   api.get('/bots/:id/chart', async (c) => {
@@ -683,6 +704,52 @@ export function createApi(deps: AppDeps): Hono {
       trades: await repo.listTrades(bot.id, symbol),
     };
     return c.json(body);
+  });
+
+  // --- Analyse des news ----------------------------------------------------
+
+  api.get('/news', async (c) => {
+    const limit = Math.min(30, Math.max(1, Number(c.req.query('limit') ?? 7) || 7));
+    const body: NewsOverview = {
+      enabled: !!deps.llm,
+      model: deps.llm?.model ?? DEFAULT_MODEL,
+      source: NEWS_SOURCE,
+      analyses: await repo.listNewsAnalyses(limit),
+    };
+    return c.json(body);
+  });
+
+  /** Toutes les analyses, une ligne par note : les données du test pour les annexes. */
+  api.get('/news.csv', async (c) => {
+    const analyses = (await repo.listNewsAnalyses(1000)).reverse();
+    const headlines = (a: (typeof analyses)[number], symbol: string | null) =>
+      a.news
+        .filter((n) => n.symbol === symbol)
+        .map((n) => `[${new Date(n.time).toISOString()}] ${n.title} (${n.link})`)
+        .join('\n');
+    const NOTE = { negative: 'négative', neutral: 'neutre', positive: 'positive' };
+    return csvFile(
+      c,
+      'analyse-des-news.csv',
+      ['Soir', 'Heure de l’analyse', 'Modèle', 'État', 'Symbole', 'Nom', 'Note', 'Raison', 'News de la valeur', 'Actualité générale', 'Problèmes', 'Prix de l’appel (CHF, hors TVA)'],
+      analyses.flatMap((a) => {
+        const start = [a.day, new Date(a.time).toISOString(), a.model, a.status];
+        const problems = [a.error, ...a.warnings].filter(Boolean).join('\n');
+        if (a.status !== 'done') return [[...start, '', '', '', '', '', '', problems, '']];
+        return a.notes.map((n) => [...start, n.symbol, n.name, NOTE[n.rating], n.reason, headlines(a, n.symbol), headlines(a, null), problems, a.costChf?.toFixed(5)]);
+      }),
+    );
+  });
+
+  /** Essai à blanc : lit les vraies news et demande de vraies notes, sans les enregistrer et sans effet sur les bots. */
+  api.post('/news/test', requireAdmin, async (c) => {
+    if (!deps.llm) throw new HttpError(409, "L'analyse des news n'est pas branchée : il manque la clé d'Infomaniak (INFOMANIAK_API_TOKEN).");
+    const { symbols } = await parseBody(c, z.object({ symbols: z.array(z.string().trim().toUpperCase().regex(/^[A-Z0-9.\-=^]{1,20}$/)).min(1).max(20) }));
+    try {
+      return c.json(await analyseNews([...new Set(symbols)], deps.llm, Date.now()));
+    } catch (err) {
+      throw new HttpError(502, err instanceof Error ? err.message : String(err));
+    }
   });
 
   // --- Backtest ------------------------------------------------------------
@@ -741,6 +808,13 @@ export function createApi(deps: AppDeps): Hono {
     const expected = deps.cronSecret ? await deps.cronSecret() : null;
     if (!expected || !sameSecret(c.req.header('x-cron-secret') ?? '', expected)) throw new HttpError(403, 'Accès refusé');
     return c.json(await tickAllBots(repo));
+  });
+
+  /** Appelée plusieurs fois dans la soirée par le planificateur : l'analyse des news ne se fait qu'une fois par jour. */
+  api.post('/cron/news', async (c) => {
+    const expected = deps.cronSecret ? await deps.cronSecret() : null;
+    if (!expected || !sameSecret(c.req.header('x-cron-secret') ?? '', expected)) throw new HttpError(403, 'Accès refusé');
+    return c.json({ result: deps.llm ? await runEveningAnalysis(repo, deps.llm) : 'disabled' });
   });
 
   // --- Gestion des erreurs -------------------------------------------------
