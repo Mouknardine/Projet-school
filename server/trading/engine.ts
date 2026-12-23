@@ -7,7 +7,7 @@
 //
 // Les anciens placements (« buy_hold ») passent par le même chemin, mais ne connaissent que la limite de perte.
 
-import type { Bot, Pick, Plan, Scan, TradeTrigger } from '../../shared/types.ts';
+import type { Bot, NoteAccount, Pick, Plan, Scan, TradeTrigger } from '../../shared/types.ts';
 import { profileOf } from '../../shared/profile.ts';
 import { stockOf } from '../../shared/universe.ts';
 import { fxRate, fxSymbol, getChart, getQuotes, type LiveQuote, type Split } from '../market/yahoo.ts';
@@ -466,15 +466,19 @@ function nextSession(now: number, state: BotState): string {
 /** Quelques remplaçantes de plus que de places libres : si une note bloque un achat, la suivante a aussi été lue par l'IA. */
 const SPARE_PICKS = 4;
 
-/** Les actions que l'IA doit noter ce soir, avec les comptes qui les possèdent : celles en portefeuille et celles que le bot pourrait acheter demain. */
-export async function symbolsToRead(repo: Repo, now: number): Promise<Map<string, string[]>> {
+/** Les actions que l'IA doit noter ce soir, avec les comptes concernés : celles en portefeuille et celles que le bot pourrait acheter demain. */
+export async function symbolsToRead(repo: Repo, now: number): Promise<Map<string, NoteAccount[]>> {
   const bots = (await repo.listBots()).filter((b) => b.strategy === 'momentum' && b.status === 'running');
-  const holders = new Map<string, string[]>();
-  if (bots.length === 0) return holders;
+  const symbols = new Map<string, NoteAccount[]>();
+  if (bots.length === 0) return symbols;
+  const add = (symbol: string, account: NoteAccount) => symbols.set(symbol, [...(symbols.get(symbol) ?? []), account]);
   const scan = await ensureScan(repo, now).catch(() => repo.latestScan());
   for (const bot of bots) {
-    for (const p of await repo.getPositions(bot.id)) holders.set(p.symbol, [...(holders.get(p.symbol) ?? []), bot.name]);
-    if (scan) for (const p of (await draftPlan(repo, bot, scan, nextSession(now, await repo.getBotState(bot.id)), now, SPARE_PICKS)).picks) if (!holders.has(p.symbol)) holders.set(p.symbol, []);
+    const held = new Set((await repo.getPositions(bot.id)).map((p) => p.symbol));
+    for (const symbol of held) add(symbol, { id: bot.id, held: true });
+    if (!scan) continue;
+    const plan = await draftPlan(repo, bot, scan, nextSession(now, await repo.getBotState(bot.id)), now, SPARE_PICKS);
+    for (const p of plan.picks) if (!held.has(p.symbol)) add(p.symbol, { id: bot.id, held: false });
   }
-  return holders;
+  return symbols;
 }

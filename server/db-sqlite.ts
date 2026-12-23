@@ -343,11 +343,11 @@ export function createSqliteRepo(dbPath: string): Repo {
     },
     async listBlockedPurchases(since) {
       // Le bot n'écrit une ligne « signal » avec une action que pour un achat bloqué (voir planTheDay).
-      return all(
-        `SELECT l.time, l.symbol, b.name AS account FROM logs l JOIN bots b ON b.id = l.bot_id
-         WHERE l.level = 'signal' AND l.symbol IS NOT NULL AND l.time >= ? ORDER BY l.id`,
-        since,
-      ).map((r) => ({ time: Number(r.time), symbol: String(r.symbol), account: String(r.account) }));
+      return all("SELECT time, symbol, bot_id FROM logs WHERE level = 'signal' AND symbol IS NOT NULL AND time >= ? ORDER BY id", since).map((r) => ({
+        time: Number(r.time),
+        symbol: String(r.symbol),
+        botId: Number(r.bot_id),
+      }));
     },
 
     async claimNewsDay(day, model, now, { maxAttempts, staleMs }) {

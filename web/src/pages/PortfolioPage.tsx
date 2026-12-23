@@ -219,7 +219,7 @@ export function PortfolioPage({ onOpenStock, onShowOrders }: { onOpenStock: (sym
           {trading && (
             <div>
               {profile && <ProfileRow profile={profile} />}
-              <ReportRow />
+              <ReportRow id={bot.id} />
             </div>
           )}
           <Facts

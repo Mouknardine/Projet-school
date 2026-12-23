@@ -15,7 +15,7 @@ Le site : <https://projet-school-one.vercel.app>
 - **Marché** : les 423 actions dans l'ordre où le bot les classe. Chaque action a sa fiche : graphique en chandeliers, conditions
   d'achat remplies ou non, note des news, ordres du bot.
 - **Journal** : tous les ordres avec leur raison et le détail des frais, toutes les décisions, le compte rendu de l'IA
-  soir par soir (ce qu'elle a lu, ses notes, les achats bloqués), les chiffres clés (ventes gagnantes, gain et perte moyens, plus
+  soir par soir (les actions du compte, leurs notes, les achats bloqués), les chiffres clés (ventes gagnantes, gain et perte moyens, plus
   grosse baisse, volatilité, frais) et des fichiers pour Excel.
 - **Méthode** : la règle en cinq étapes, les cinq profils, leur résultat sur le passé (2018 à 2026) et ce que coûtent les ordres selon la
   banque.
@@ -111,8 +111,8 @@ Un seul appel par soir, pour les actions en portefeuille et celles que le bot po
 Si l'analyse échoue, elle est retentée (trois essais au maximum par soir). Si elle échoue quand même, aucun achat n'est bloqué. Le
 test sur le passé n'utilise pas les news : sur le passé, le modèle pourrait déjà connaître la suite.
 
-Tout est gardé dans la table `news_analyses` : les news, la question exacte, la réponse brute, les notes, les comptes qui avaient
-chaque action, le nombre de tokens et le prix. Les fichiers `/api/news.csv` et `/api/bots/:id/logs.csv` servent d'annexes.
+Tout est gardé dans la table `news_analyses` : les news, la question exacte, la réponse brute, les notes, les comptes concernés
+par chaque action, le nombre de tokens et le prix. Les fichiers `/api/news.csv` et `/api/bots/:id/logs.csv` servent d'annexes.
 
 **Prix** : avec 13 valeurs, un soir représente environ 6 500 tokens envoyés et 900 reçus, soit moins de 1 centime avec tous les
 modèles proposés (environ 0,8 centime avec le modèle par défaut, `Qwen/Qwen3.5-397B-A17B-FP8`).
@@ -181,7 +181,7 @@ En ligne, elles sont dans la base Postgres de Supabase.
 | GET | `/api/bots/:id/trades` · `/trades.csv` | les ordres |
 | GET | `/api/bots/:id/equity?range=` · `/equity.csv` | la valeur du compte (`1d`, `1w`, `1m`, `all`) |
 | GET | `/api/bots/:id/logs` · `/logs.csv` | les décisions du bot |
-| GET | `/api/news?limit=` · `/api/news.csv` | les comptes rendus de l'IA : articles, notes, raisons, comptes concernés et achats bloqués |
+| GET | `/api/news?limit=&account=` · `/api/news.csv` | les comptes rendus de l'IA : articles, notes, raisons, comptes concernés et achats bloqués |
 | POST | `/api/news/test` | essai à blanc de l'analyse, rien n'est enregistré ; `{"symbols", "model"}` en option |
 | POST | `/api/cron/tick` | un passage de tous les bots (chaque minute, par le planificateur en ligne) |
 | POST | `/api/cron/news` | l'analyse des news du soir (appelée plusieurs fois, faite une seule fois par jour) |

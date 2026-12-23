@@ -2,7 +2,7 @@
 // (négative, neutre ou positive) et une raison à chaque action en portefeuille ou sur la liste d'achats. Le lendemain, une note négative bloque l'achat.
 // Le modèle ne peut rien faire d'autre : ni acheter, ni vendre. Tout est gardé en base pour pouvoir le vérifier.
 
-import type { NewsAnalysis, NewsItem, NewsNote, NewsRating, NewsReport } from '../../shared/types.ts';
+import type { NewsAnalysis, NewsItem, NewsNote, NewsRating, NewsReport, NoteAccount } from '../../shared/types.ts';
 import { stockOf } from '../../shared/universe.ts';
 import type { Repo } from '../repo.ts';
 import { addDays, shortDay, swissTime } from '../time.ts';
@@ -158,18 +158,18 @@ export type EveningResult = 'too_early' | 'nothing_to_do' | 'done' | 'error';
 export async function runEveningAnalysis(
   repo: Repo,
   llm: LlmConfig,
-  symbolsToRead: (repo: Repo, now: number) => Promise<Map<string, string[]>>,
+  symbolsToRead: (repo: Repo, now: number) => Promise<Map<string, NoteAccount[]>>,
   now = Date.now(),
   fetchFn: FetchFn = fetch,
 ): Promise<EveningResult> {
   const day = dueDay(now);
   if (!day) return 'too_early';
-  const holders = await symbolsToRead(repo, now);
-  if (holders.size === 0) return 'nothing_to_do';
+  const symbols = await symbolsToRead(repo, now);
+  if (symbols.size === 0) return 'nothing_to_do';
   if (!(await repo.claimNewsDay(day, llm.model, now, { maxAttempts: MAX_ATTEMPTS, staleMs: STALE_MS }))) return 'nothing_to_do';
   try {
-    const result = await analyseNews([...holders.keys()], llm, now, fetchFn);
-    const notes = result.notes.map((n) => ({ ...n, heldBy: holders.get(n.symbol) ?? [] }));
+    const result = await analyseNews([...symbols.keys()], llm, now, fetchFn);
+    const notes = result.notes.map((n) => ({ ...n, readFor: symbols.get(n.symbol) }));
     await repo.finishNewsDay(day, { status: 'done', error: null, ...result, notes });
     return 'done';
   } catch (err) {
@@ -223,24 +223,27 @@ function articlesFor(note: NewsNote, news: NewsItem[]): NewsItem[] {
     .map((x) => x.n);
 }
 
-/** Les derniers soirs, avec les achats que chaque note a bloqués le lendemain. */
-export async function eveningReports(repo: Repo, limit: number): Promise<NewsReport[]> {
-  const analyses = await repo.listNewsAnalyses(limit);
+/** Les derniers soirs, vus depuis un compte : ce que chaque note a changé pour lui, et pour les autres. */
+export async function eveningReports(repo: Repo, limit: number, botId?: number): Promise<NewsReport[]> {
+  const [analyses, bots] = await Promise.all([repo.listNewsAnalyses(limit), repo.listBots()]);
   if (analyses.length === 0) return [];
-  const blocked = await repo.listBlockedPurchases(analyses[analyses.length - 1].time);
+  const purchases = await repo.listBlockedPurchases(analyses[analyses.length - 1].time);
   // Même règle que le bot (voir activeNotes) : la dernière analyse réussie, de la veille au plus tôt.
   const cause = (time: number) => analyses.find((a) => a.status === 'done' && a.time <= time && a.day >= addDays(swissTime(time).day, -1));
-  return analyses.map((a) => {
-    const mine = blocked.filter((b) => cause(b.time) === a);
-    return {
-      ...a,
-      articles: a.news.length,
-      news: a.notes.flatMap((n) => articlesFor(n, a.news)),
-      notes: a.notes.map((n) => ({
+  const names = (ids: number[]) => bots.filter((b) => ids.includes(b.id)).map((b) => b.name);
+  return analyses.map((a) => ({
+    ...a,
+    articles: a.news.length,
+    news: a.notes.flatMap((n) => articlesFor(n, a.news)),
+    notes: a.notes.map(({ readFor = [], ...n }) => {
+      const blocked = purchases.filter((p) => p.symbol === n.symbol && cause(p.time) === a).map((p) => p.botId);
+      const me = readFor.find((r) => r.id === botId);
+      return {
         ...n,
-        heldBy: n.heldBy ?? [],
-        blockedFor: [...new Set(mine.filter((b) => b.symbol === n.symbol).map((b) => b.account))],
-      })),
-    };
-  });
+        mine: botId !== undefined && blocked.includes(botId) ? 'blocked' : me ? (me.held ? 'held' : 'wanted') : null,
+        heldBy: names(readFor.filter((r) => r.held).map((r) => r.id)),
+        blockedFor: names(blocked),
+      };
+    }),
+  }));
 }

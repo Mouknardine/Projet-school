@@ -417,7 +417,7 @@ export function createApi(deps: AppDeps): Hono {
       model: deps.llm?.model ?? DEFAULT_MODEL,
       source: NEWS_SOURCE,
       // Deux articles par action suffisent à l'écran ; tout est dans le fichier CSV.
-      analyses: await eveningReports(repo, limit),
+      analyses: await eveningReports(repo, limit, Number(c.req.query('account')) || undefined),
     };
     return c.json(body);
   });

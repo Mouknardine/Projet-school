@@ -108,7 +108,7 @@ export type NewsDayResult =
 export interface BlockedPurchase {
   time: number;
   symbol: string;
-  account: string;
+  botId: number;
 }
 
 export interface Repo {

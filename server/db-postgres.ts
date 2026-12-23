@@ -306,9 +306,8 @@ export function createPostgresRepo(sql: Sql): Repo {
     },
     async listBlockedPurchases(since) {
       // Le bot n'écrit une ligne « signal » avec une action que pour un achat bloqué (voir planTheDay).
-      const rows = await sql`select l.time, l.symbol, b.name as account from logs l join bots b on b.id = l.bot_id
-        where l.level = 'signal' and l.symbol is not null and l.time >= ${since} order by l.id`;
-      return rows.map((r) => ({ time: Number(r.time), symbol: r.symbol, account: r.account }));
+      const rows = await sql`select time, symbol, bot_id from logs where level = 'signal' and symbol is not null and time >= ${since} order by id`;
+      return rows.map((r) => ({ time: Number(r.time), symbol: r.symbol, botId: Number(r.bot_id) }));
     },
 
     async claimNewsDay(day, model, now, { maxAttempts, staleMs }) {

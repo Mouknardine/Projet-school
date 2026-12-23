@@ -261,6 +261,9 @@ describe('ce que montre le bot', () => {
     assert.equal(evening.plan!.free, 3);
     // L'IA lit les news des positions.
     assert.deepEqual([...(await symbolsToRead(repo, night)).keys()].sort(), ['AAPL', 'AMD', 'JPM', 'NESN.SW', 'NVDA']);
+    // Un seul appel sert à tous les comptes : pour un nouveau compte encore vide, la même action est un achat possible.
+    const second = await openAccount(repo);
+    assert.deepEqual(new Set((await symbolsToRead(repo, night)).get('NVDA')), new Set([{ id, held: true }, { id: second, held: false }]));
   });
 
   it('compare le compte au S&P 500, en francs', async () => {

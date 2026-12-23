@@ -61,13 +61,13 @@ function Decisions({ id }: { id: number }) {
   );
 }
 
-function Ai({ onOpenStock }: { onOpenStock: (s: string) => void }) {
-  const { data, error } = useReports();
+function Ai({ id, onOpenStock }: { id: number; onOpenStock: (s: string) => void }) {
+  const { data, error } = useReports(id);
   if (!data) return error ? <ErrorNote>{error}</ErrorNote> : <Skeleton rows={6} />;
   return (
     <>
       <p className="mb-6 max-w-prose text-body leading-relaxed text-ink-3">
-        {nbsp("Chaque soir à 22 h 30, une IA lit les news des actions que vos comptes possèdent ou pourraient acheter. Une mauvaise note bloque l'achat du lendemain. L'IA ne fait jamais acheter ni vendre.")}
+        {nbsp("Chaque soir à 22 h 30, une IA lit les news des actions que ce compte possède ou pourrait acheter. Une mauvaise note bloque l'achat du lendemain. L'IA ne fait jamais acheter ni vendre.")}
       </p>
       {data.analyses.length === 0 ? (
         <Empty>La première analyse se fait ce soir à 22 h 30.</Empty>
@@ -121,7 +121,7 @@ export function JournalPage({ onOpenStock }: { onOpenStock: (symbol: string) => 
           {tab === 'ordres' && <Facts items={facts} className="mb-8 lg:hidden" />}
           {tab === 'ordres' && <Orders id={bot.id} currency={bot.currency} onOpenStock={onOpenStock} />}
           {tab === 'decisions' && <Decisions id={bot.id} />}
-          {tab === 'ia' && <Ai onOpenStock={onOpenStock} />}
+          {tab === 'ia' && <Ai key={bot.id} id={bot.id} onOpenStock={onOpenStock} />}
         </div>
         <aside className="hidden space-y-8 lg:block">
           <Facts items={facts} />

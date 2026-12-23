@@ -13,7 +13,7 @@ import { fakeMarket } from './helpers.ts';
 const DAY = 86_400_000;
 const LLM = { token: 'cle-de-test', model: 'mistralai/Mistral-Small-4-119B-2603' };
 /** Les actions que l'IA doit lire ce soir. */
-const READ = async () => new Map([['NVDA', ['Test']]]);
+const READ = async () => new Map([['NVDA', [{ id: 1, held: true }]]]);
 /** Lundi 18 janvier 2027, 22 h 35 en Suisse. */
 const EVENING = Date.parse('2027-01-18T21:35:00Z');
 
@@ -173,7 +173,7 @@ describe("news : l'analyse du soir", () => {
     assert.equal(a.day, '2027-01-18');
     assert.equal(a.status, 'done');
     assert.equal(a.news.length, 3); // deux flux généraux et celui de Nvidia
-    assert.deepEqual(a.notes, [{ symbol: 'NVDA', name: 'Nvidia', rating: 'negative', reason: 'Prévisions abaissées.', newsCount: 1, heldBy: ['Test'] }]);
+    assert.deepEqual(a.notes, [{ symbol: 'NVDA', name: 'Nvidia', rating: 'negative', reason: 'Prévisions abaissées.', newsCount: 1, readFor: [{ id: 1, held: true }] }]);
     assert.ok(Math.abs(a.costChf! - 0.0013) < 1e-12);
   });
 
@@ -285,21 +285,24 @@ describe("news : l'API", () => {
     const { repo, id } = await repoWithBot();
     const titles = ['Marchés en baisse', 'Les puces reculent', 'Nvidia au plus haut', 'Nvidia : prévisions abaissées'];
     const feed = (symbol: string) => new Response(rss(symbol === 'NVDA' ? titles.map((title, i) => ({ title, time: EVENING - (i + 1) * 3_600_000 })) : []));
-    await runEveningAnalysis(repo, LLM, async () => new Map([['NVDA', []]]), EVENING, fakeWeb({ feed }).fetchFn);
-    const report = async () => ((await (await createApi({ repo, adminPassword: async () => 'x', cronSecret: async () => 'x', llm: LLM }).request('/news')).json()) as any).analyses;
+    await runEveningAnalysis(repo, LLM, async () => new Map([['NVDA', [{ id, held: false }]]]), EVENING, fakeWeb({ feed }).fetchFn);
+    const report = async (account = id) => ((await (await createApi({ repo, adminPassword: async () => 'x', cronSecret: async () => 'x', llm: LLM }).request(`/news?account=${account}`)).json()) as any).analyses;
 
     const [before] = await report();
-    assert.deepEqual([before.notes[0].heldBy, before.notes[0].blockedFor], [[], []]);
+    assert.deepEqual([before.notes[0].mine, before.notes[0].heldBy, before.notes[0].blockedFor], ['wanted', [], []]);
     // On montre les articles les plus proches de la raison donnée, mais on compte tous ceux qui ont été lus.
     assert.deepEqual(before.news.map((n: any) => n.title), ['Nvidia : prévisions abaissées', 'Nvidia au plus haut']);
     assert.equal(before.articles, 4);
 
     // L'achat est bloqué le lendemain matin, donc à cause de l'analyse de la veille, pas de celle du soir même.
     await risingDay(repo, id, Date.parse('2027-01-19T09:00:00Z'));
-    await runEveningAnalysis(repo, LLM, async () => new Map([['NVDA', ['Test']]]), EVENING + DAY, fakeWeb().fetchFn);
+    await runEveningAnalysis(repo, LLM, async () => new Map([['NVDA', [{ id, held: true }]]]), EVENING + DAY, fakeWeb().fetchFn);
     const [tuesday, monday] = await report();
-    assert.deepEqual([monday.day, monday.notes[0].blockedFor], ['2027-01-18', ['Test']]);
-    assert.deepEqual([tuesday.day, tuesday.notes[0].blockedFor, tuesday.notes[0].heldBy], ['2027-01-19', [], ['Test']]);
+    assert.deepEqual([monday.day, monday.notes[0].mine, monday.notes[0].blockedFor], ['2027-01-18', 'blocked', ['Test']]);
+    assert.deepEqual([tuesday.day, tuesday.notes[0].mine, tuesday.notes[0].blockedFor, tuesday.notes[0].heldBy], ['2027-01-19', 'held', [], ['Test']]);
+    // Vu depuis un autre compte, la note ne le concerne pas, mais on sait qui elle concerne.
+    const [, other] = await report(99);
+    assert.deepEqual([other.notes[0].mine, other.notes[0].blockedFor], [null, ['Test']]);
   });
 
   it('protège le lancement et reste désactivée sans clé', async () => {

@@ -62,7 +62,7 @@ export const api = {
   logs: (id: number) => request<LogEntry[]>('GET', `/bots/${id}/logs?limit=150&levels=signal,warn,error,info`),
   market: () => request<MarketOverview>('GET', '/market'),
   stock: (symbol: string, range: ChartRange) => request<StockDetail>('GET', `/stocks/${encodeURIComponent(symbol)}?range=${range}`),
-  news: () => request<NewsOverview>('GET', '/news?limit=10'),
+  news: (account: number) => request<NewsOverview>('GET', `/news?limit=10&account=${account}`),
   csv: {
     trades: (id: number) => `${API}/bots/${id}/trades.csv`,
     logs: (id: number) => `${API}/bots/${id}/logs.csv`,
