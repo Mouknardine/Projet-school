@@ -9,7 +9,7 @@ import { computeProfile, isComplete, PROFILES, profileParams, type Answers, type
 import type { AppConfig, Bot, BotDetail, BotListItem, ChartRange, EquityPoint, LogLevel, MarketOverview, NewsOverview, StockDetail } from '../shared/types.ts';
 import { stockOf, UNIVERSE } from '../shared/universe.ts';
 import { fxRate, fxSymbol, getChart, getQuotes, MarketDataError } from './market/yahoo.ts';
-import { activeNotes, analyseNews, runEveningAnalysis } from './news/analysis.ts';
+import { activeNotes, analyseNews, eveningReports, runEveningAnalysis } from './news/analysis.ts';
 import { NEWS_SOURCE } from './news/feeds.ts';
 import { DEFAULT_MODEL, type LlmConfig } from './news/infomaniak.ts';
 import type { Repo } from './repo.ts';
@@ -412,13 +412,12 @@ export function createApi(deps: AppDeps): Hono {
 
   api.get('/news', async (c) => {
     const limit = Math.min(30, Math.max(1, Number(c.req.query('limit') ?? 7) || 7));
-    const analyses = await repo.listNewsAnalyses(limit);
     const body: NewsOverview = {
       enabled: !!deps.llm,
       model: deps.llm?.model ?? DEFAULT_MODEL,
       source: NEWS_SOURCE,
-      // Trois articles par action suffisent à l'écran ; tout est dans le fichier CSV.
-      analyses: analyses.map((a) => ({ ...a, news: a.notes.flatMap((n) => a.news.filter((x) => x.symbol === n.symbol).slice(0, 3)) })),
+      // Deux articles par action suffisent à l'écran ; tout est dans le fichier CSV.
+      analyses: await eveningReports(repo, limit),
     };
     return c.json(body);
   });
@@ -449,7 +448,7 @@ export function createApi(deps: AppDeps): Hono {
   api.post('/news/test', requireAdmin, async (c) => {
     if (!deps.llm) throw new HttpError(409, "L'analyse des news n'est pas branchée : il manque la clé d'Infomaniak (INFOMANIAK_API_TOKEN).");
     const now = Date.now();
-    const symbols = await symbolsToRead(repo, now);
+    const symbols = [...(await symbolsToRead(repo, now)).keys()];
     if (symbols.length === 0) throw new HttpError(409, 'Aucune action à noter pour le moment.');
     try {
       return c.json(await analyseNews(symbols, deps.llm, now));

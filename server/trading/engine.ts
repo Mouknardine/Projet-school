@@ -466,15 +466,15 @@ function nextSession(now: number, state: BotState): string {
 /** Quelques remplaçantes de plus que de places libres : si une note bloque un achat, la suivante a aussi été lue par l'IA. */
 const SPARE_PICKS = 4;
 
-/** Les actions que l'IA doit noter ce soir : celles en portefeuille et celles que le bot pourrait acheter demain. */
-export async function symbolsToRead(repo: Repo, now: number): Promise<string[]> {
+/** Les actions que l'IA doit noter ce soir, avec les comptes qui les possèdent : celles en portefeuille et celles que le bot pourrait acheter demain. */
+export async function symbolsToRead(repo: Repo, now: number): Promise<Map<string, string[]>> {
   const bots = (await repo.listBots()).filter((b) => b.strategy === 'momentum' && b.status === 'running');
-  if (bots.length === 0) return [];
+  const holders = new Map<string, string[]>();
+  if (bots.length === 0) return holders;
   const scan = await ensureScan(repo, now).catch(() => repo.latestScan());
-  const symbols = new Set<string>();
   for (const bot of bots) {
-    for (const p of await repo.getPositions(bot.id)) symbols.add(p.symbol);
-    if (scan) for (const p of (await draftPlan(repo, bot, scan, nextSession(now, await repo.getBotState(bot.id)), now, SPARE_PICKS)).picks) symbols.add(p.symbol);
+    for (const p of await repo.getPositions(bot.id)) holders.set(p.symbol, [...(holders.get(p.symbol) ?? []), bot.name]);
+    if (scan) for (const p of (await draftPlan(repo, bot, scan, nextSession(now, await repo.getBotState(bot.id)), now, SPARE_PICKS)).picks) if (!holders.has(p.symbol)) holders.set(p.symbol, []);
   }
-  return [...symbols];
+  return holders;
 }

@@ -2,7 +2,7 @@
 // (négative, neutre ou positive) et une raison à chaque action en portefeuille ou sur la liste d'achats. Le lendemain, une note négative bloque l'achat.
 // Le modèle ne peut rien faire d'autre : ni acheter, ni vendre. Tout est gardé en base pour pouvoir le vérifier.
 
-import type { NewsAnalysis, NewsItem, NewsNote, NewsRating } from '../../shared/types.ts';
+import type { NewsAnalysis, NewsItem, NewsNote, NewsRating, NewsReport } from '../../shared/types.ts';
 import { stockOf } from '../../shared/universe.ts';
 import type { Repo } from '../repo.ts';
 import { addDays, shortDay, swissTime } from '../time.ts';
@@ -158,17 +158,19 @@ export type EveningResult = 'too_early' | 'nothing_to_do' | 'done' | 'error';
 export async function runEveningAnalysis(
   repo: Repo,
   llm: LlmConfig,
-  symbolsToRead: (repo: Repo, now: number) => Promise<string[]>,
+  symbolsToRead: (repo: Repo, now: number) => Promise<Map<string, string[]>>,
   now = Date.now(),
   fetchFn: FetchFn = fetch,
 ): Promise<EveningResult> {
   const day = dueDay(now);
   if (!day) return 'too_early';
-  const symbols = await symbolsToRead(repo, now);
-  if (symbols.length === 0) return 'nothing_to_do';
+  const holders = await symbolsToRead(repo, now);
+  if (holders.size === 0) return 'nothing_to_do';
   if (!(await repo.claimNewsDay(day, llm.model, now, { maxAttempts: MAX_ATTEMPTS, staleMs: STALE_MS }))) return 'nothing_to_do';
   try {
-    await repo.finishNewsDay(day, { status: 'done', error: null, ...(await analyseNews(symbols, llm, now, fetchFn)) });
+    const result = await analyseNews([...holders.keys()], llm, now, fetchFn);
+    const notes = result.notes.map((n) => ({ ...n, heldBy: holders.get(n.symbol) ?? [] }));
+    await repo.finishNewsDay(day, { status: 'done', error: null, ...result, notes });
     return 'done';
   } catch (err) {
     await repo.finishNewsDay(day, { status: 'error', error: err instanceof Error ? err.message : String(err) });
@@ -203,4 +205,42 @@ export function noteSentence(active: ActiveNotes, symbol: string): string {
   const note = active.notes[symbol];
   if (!note) return `Analyse des news du ${shortDay(active.day)} : cette action n'a pas été lue, le bot suit donc ses règles habituelles.`;
   return `Analyse des news du ${shortDay(active.day)} : note ${RATING_LABEL[note.rating]}. ${note.reason}`;
+}
+
+// ---------------------------------------------------------------------------
+// Le compte rendu, soir par soir
+// ---------------------------------------------------------------------------
+
+/** Les deux articles à montrer sous une note : ceux qui partagent le plus de mots avec la raison donnée, surtout dans leur titre. */
+function articlesFor(note: NewsNote, news: NewsItem[]): NewsItem[] {
+  const words = [...new Set(`${note.name} ${note.reason}`.match(/\p{Lu}{3,}|\p{L}{5,}/gu)?.map((w) => w.toLowerCase()))];
+  const count = (text: string) => words.filter((w) => text.toLowerCase().includes(w)).length;
+  return news
+    .filter((n) => n.symbol === note.symbol)
+    .map((n) => ({ n, score: 2 * count(n.title) + count(n.summary) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 2)
+    .map((x) => x.n);
+}
+
+/** Les derniers soirs, avec les achats que chaque note a bloqués le lendemain. */
+export async function eveningReports(repo: Repo, limit: number): Promise<NewsReport[]> {
+  const analyses = await repo.listNewsAnalyses(limit);
+  if (analyses.length === 0) return [];
+  const blocked = await repo.listBlockedPurchases(analyses[analyses.length - 1].time);
+  // Même règle que le bot (voir activeNotes) : la dernière analyse réussie, de la veille au plus tôt.
+  const cause = (time: number) => analyses.find((a) => a.status === 'done' && a.time <= time && a.day >= addDays(swissTime(time).day, -1));
+  return analyses.map((a) => {
+    const mine = blocked.filter((b) => cause(b.time) === a);
+    return {
+      ...a,
+      articles: a.news.length,
+      news: a.notes.flatMap((n) => articlesFor(n, a.news)),
+      notes: a.notes.map((n) => ({
+        ...n,
+        heldBy: n.heldBy ?? [],
+        blockedFor: [...new Set(mine.filter((b) => b.symbol === n.symbol).map((b) => b.account))],
+      })),
+    };
+  });
 }

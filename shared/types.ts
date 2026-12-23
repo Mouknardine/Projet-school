@@ -252,6 +252,8 @@ export interface NewsNote {
   reason: string;
   /** Nombre de news propres à cette valeur que le modèle a lues. */
   newsCount: number;
+  /** Les comptes qui la possédaient ce soir-là (absent avant le 23.12.2026). */
+  heldBy?: string[];
 }
 
 /** L'analyse des news d'un soir : ce que le modèle a lu, et les notes qu'il a données pour le lendemain. */
@@ -271,11 +273,17 @@ export interface NewsAnalysis {
   error: string | null;
 }
 
+/** Une note dans le compte rendu : avec les achats qu'elle a bloqués le lendemain, compte par compte. */
+export type ReportNote = NewsNote & { heldBy: string[]; blockedFor: string[] };
+
+/** Le compte rendu d'un soir : `news` ne garde que les articles à montrer (deux par action), `articles` compte tous ceux qui ont été lus. */
+export type NewsReport = Omit<NewsAnalysis, 'notes'> & { notes: ReportNote[]; articles: number };
+
 export interface NewsOverview {
   enabled: boolean;
   model: string;
   source: string;
-  analyses: NewsAnalysis[];
+  analyses: NewsReport[];
 }
 
 // ---------------------------------------------------------------------------

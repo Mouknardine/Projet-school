@@ -54,6 +54,10 @@ export function dayName(day: string, now = Date.now()): string {
 }
 const longDay = part({ weekday: 'long', day: 'numeric', month: 'long' });
 
+const conjunction = new Intl.ListFormat('fr', { type: 'conjunction' });
+/** « A, B et C ». */
+export const list = (names: string[]) => conjunction.format(names);
+
 export function ago(t: number | null, now: number): string {
   if (!t) return 'jamais';
   const s = Math.max(0, Math.round((now - t) / 1000));

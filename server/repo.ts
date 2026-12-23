@@ -105,6 +105,12 @@ export type NewsDayResult =
     >)
   | { status: 'error'; error: string };
 
+export interface BlockedPurchase {
+  time: number;
+  symbol: string;
+  account: string;
+}
+
 export interface Repo {
   listBots(): Promise<Bot[]>;
   getBot(id: number): Promise<Bot | undefined>;
@@ -144,6 +150,8 @@ export interface Repo {
 
   insertLog(botId: number, level: LogLevel, symbol: string | null, message: string, time?: number): Promise<void>;
   listLogs(botId: number, limit: number, levels?: LogLevel[]): Promise<LogEntry[]>;
+  /** Les achats bloqués par une note de l'IA depuis une date, tous comptes confondus. */
+  listBlockedPurchases(since: number): Promise<BlockedPurchase[]>;
 
   /**
    * Réserve l'analyse des news d'un jour. Vrai si c'est à nous de la faire : première demande du jour, ou nouvel essai

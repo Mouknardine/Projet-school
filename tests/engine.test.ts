@@ -260,7 +260,7 @@ describe('ce que montre le bot', () => {
     assert.deepEqual(evening.plan!.picks.map((p) => p.symbol), []); // MU serait une troisième puce, le reste est déjà détenu
     assert.equal(evening.plan!.free, 3);
     // L'IA lit les news des positions.
-    assert.deepEqual((await symbolsToRead(repo, night)).sort(), ['AAPL', 'AMD', 'JPM', 'NESN.SW', 'NVDA']);
+    assert.deepEqual([...(await symbolsToRead(repo, night)).keys()].sort(), ['AAPL', 'AMD', 'JPM', 'NESN.SW', 'NVDA']);
   });
 
   it('compare le compte au S&P 500, en francs', async () => {

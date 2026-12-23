@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router';
 import { profileOf } from '../../../shared/profile.ts';
 import type { BotDetail, EquityPoint, Pick, Position } from '../../../shared/types.ts';
 import { AccountChart, Spark } from '../components/charts.tsx';
+import { ReportRow } from '../components/evening.tsx';
 import { OrderRow } from '../components/orders.tsx';
 import { ProfileRow } from '../components/profile.tsx';
 import { Button, Choices, cx, Empty, ErrorNote, Facts, Percent, Section, Skeleton, StockLogo, useAction } from '../components/ui.tsx';
@@ -215,7 +216,12 @@ export function PortfolioPage({ onOpenStock, onShowOrders }: { onOpenStock: (sym
           </Section>
         </div>
         <div className="space-y-10">
-          {profile && <ProfileRow profile={profile} />}
+          {trading && (
+            <div>
+              {profile && <ProfileRow profile={profile} />}
+              <ReportRow />
+            </div>
+          )}
           <Facts
             items={[
               { label: 'Depuis le début', value: <Percent value={summary.pnlPct} digits={2} />, hint: `${change(summary.pnl)} ${bot.currency}` },

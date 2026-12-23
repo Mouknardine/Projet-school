@@ -304,6 +304,12 @@ export function createPostgresRepo(sql: Sql): Repo {
           : await sql`select id, time, level, symbol, message from logs where bot_id = ${botId} order by id desc limit ${limit}`;
       return rows.map(logFromRow);
     },
+    async listBlockedPurchases(since) {
+      // Le bot n'écrit une ligne « signal » avec une action que pour un achat bloqué (voir planTheDay).
+      const rows = await sql`select l.time, l.symbol, b.name as account from logs l join bots b on b.id = l.bot_id
+        where l.level = 'signal' and l.symbol is not null and l.time >= ${since} order by l.id`;
+      return rows.map((r) => ({ time: Number(r.time), symbol: r.symbol, account: r.account }));
+    },
 
     async claimNewsDay(day, model, now, { maxAttempts, staleMs }) {
       const rows = await sql`

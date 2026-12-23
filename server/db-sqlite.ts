@@ -341,6 +341,14 @@ export function createSqliteRepo(dbPath: string): Repo {
           : all('SELECT id, time, level, symbol, message FROM logs WHERE bot_id = ? ORDER BY id DESC LIMIT ?', botId, limit);
       return rows.map(logFromRow);
     },
+    async listBlockedPurchases(since) {
+      // Le bot n'écrit une ligne « signal » avec une action que pour un achat bloqué (voir planTheDay).
+      return all(
+        `SELECT l.time, l.symbol, b.name AS account FROM logs l JOIN bots b ON b.id = l.bot_id
+         WHERE l.level = 'signal' AND l.symbol IS NOT NULL AND l.time >= ? ORDER BY l.id`,
+        since,
+      ).map((r) => ({ time: Number(r.time), symbol: String(r.symbol), account: String(r.account) }));
+    },
 
     async claimNewsDay(day, model, now, { maxAttempts, staleMs }) {
       const res = run(

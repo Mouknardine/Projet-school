@@ -99,7 +99,7 @@ function AccountRow({ item, active, onSelect }: { item: BotListItem; active: boo
         <span className={cx('grid size-6 shrink-0 place-items-center rounded-full', active ? 'bg-ink text-page' : 'bg-raised')}>{active && <Check className="size-3.5" strokeWidth={3} aria-hidden />}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body font-medium">{item.bot.name}</span>
-          <span className="block text-note text-ink-3">{item.bot.status !== 'running' ? 'En pause' : profile ? `${PROFILES[profile.level].name}, ${opened}` : opened.replace('o', 'O')}</span>
+          <span className="block text-note text-ink-3">{item.bot.status !== 'running' ? 'En pause' : profile && PROFILES[profile.level].name !== item.bot.name ? `${PROFILES[profile.level].name}, ${opened}` : opened.replace('o', 'O')}</span>
         </span>
         <span className="num text-right">
           <span className="block text-body font-medium">{num(item.summary.equity)}</span>
